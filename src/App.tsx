@@ -254,6 +254,8 @@ export default function App() {
   const sshDropdownRef = useRef<HTMLDivElement>(null);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const logsContainerRef = useRef<HTMLDivElement>(null);
+  const logsEndRef = useRef<HTMLDivElement>(null);
 
   const fetchBootstrap = async (force = false) => {
     try {
@@ -339,6 +341,16 @@ export default function App() {
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, [sshDropdownOpen]);
+
+  // Always auto-scroll task output log drawer to the latest line
+  useEffect(() => {
+    if (showLogsDrawer) {
+      if (logsContainerRef.current) {
+        logsContainerRef.current.scrollTop = logsContainerRef.current.scrollHeight;
+      }
+      logsEndRef.current?.scrollIntoView({ block: "end" });
+    }
+  }, [logs, showLogsDrawer]);
 
   const handleSaveProjectsRoot = async () => {
     setRootError(null);
@@ -2446,7 +2458,10 @@ export default function App() {
                 </button>
               </div>
             </div>
-            <div className="flex-1 p-3 overflow-y-auto font-mono text-xs space-y-1">
+            <div
+              ref={logsContainerRef}
+              className="flex-1 p-3 overflow-y-auto font-mono text-xs space-y-1"
+            >
               {logs.length === 0 ? (
                 <div className="text-[#484f58]">
                   No output yet. When you run WP-CLI, npm run dev/build, or start/stop Docker, live output appears here.
@@ -2470,6 +2485,7 @@ export default function App() {
                   </div>
                 ))
               )}
+              <div ref={logsEndRef} />
             </div>
           </div>
         )}
