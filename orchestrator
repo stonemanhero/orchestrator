@@ -117,7 +117,44 @@ stop_app() {
   stop_daemon
 }
 
+needs_tauri_rebuild() {
+  if ! command -v cargo >/dev/null 2>&1; then
+    return 1
+  fi
+  if [ ! -x "${TAURI_BIN}" ]; then
+    return 0
+  fi
+  local newer
+  newer=$(find "${APP_DIR}/src-tauri" -type f \( -name "*.json" -o -name "*.toml" -o -name "*.rs" \) -newer "${TAURI_BIN}" 2>/dev/null | head -n 1)
+  if [ -n "$newer" ]; then
+    return 0
+  fi
+  return 1
+}
+
+needs_frontend_rebuild() {
+  if [ ! -f "${APP_DIR}/dist/index.html" ]; then
+    return 0
+  fi
+  local newer
+  newer=$(find "${APP_DIR}/src" "${APP_DIR}/server" "${APP_DIR}/index.html" "${APP_DIR}/package.json" -type f -newer "${APP_DIR}/dist/index.html" 2>/dev/null | head -n 1)
+  if [ -n "$newer" ]; then
+    return 0
+  fi
+  return 1
+}
+
 launch_ui() {
+  if needs_frontend_rebuild; then
+    (cd "${APP_DIR}" && npm run build >/dev/null 2>&1 || npm run build)
+    stop_daemon
+  fi
+
+  if needs_tauri_rebuild; then
+    echo "==> Rebuilding native desktop binary with latest configuration..."
+    (cd "${APP_DIR}/src-tauri" && cargo build --release) || true
+  fi
+
   start_daemon
   local launcher="nohup"
   if command -v setsid >/dev/null 2>&1; then
@@ -142,7 +179,7 @@ cmd_install() {
   echo "==> Installing npm dependencies & building frontend + server bundle..."
   (cd "${APP_DIR}" && npm install && npm run build)
 
-  if [ ! -x "${TAURI_BIN}" ] || [ "$1" = "--tauri" ]; then
+  if [ ! -x "${TAURI_BIN}" ] || [ "$1" = "--tauri" ] || needs_tauri_rebuild; then
     if [ "$1" = "--tauri" ]; then
       echo "==> Building native Tauri desktop binary (cargo build --release)..."
       (cd "${APP_DIR}/src-tauri" && cargo build --release) || echo "    Warning: Tauri build failed; will use Chrome app window fallback."
@@ -198,9 +235,9 @@ cmd_update() {
   echo "==> Installing npm dependencies & rebuilding frontend + server bundle..."
   (cd "${APP_DIR}" && npm install && npm run build)
 
-  if [ "$1" = "--tauri" ] && command -v cargo >/dev/null 2>&1; then
-    echo "==> Rebuilding native Tauri desktop binary..."
-    (cd "${APP_DIR}/src-tauri" && cargo build --release)
+  if command -v cargo >/dev/null 2>&1 && { [ "$1" = "--tauri" ] || needs_tauri_rebuild; }; then
+    echo "==> Rebuilding native Tauri desktop binary (cargo build --release)..."
+    (cd "${APP_DIR}/src-tauri" && cargo build --release) || echo "    Warning: Tauri build failed; will use existing binary or Chrome fallback."
   fi
 
   echo "==> Restarting background daemon..."

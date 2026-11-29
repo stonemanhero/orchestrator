@@ -1258,6 +1258,7 @@ export default function App() {
 
       {/* CUSTOM FRAMELESS WINDOW TITLEBAR */}
       <div
+        data-tauri-drag-region
         onMouseDown={handleTitlebarMouseDown}
         className="h-9 bg-th-bg-input border-b border-th-border px-2.5 flex items-center justify-between shrink-0 select-none"
       >
