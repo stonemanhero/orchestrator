@@ -24,7 +24,86 @@ import {
   Info,
   StickyNote,
   X,
+  Palette,
+  RotateCcw,
+  Menu,
+  Minus,
+  Copy,
+  LogOut,
 } from "lucide-react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+
+export interface ThemeColors {
+  highlight: string;
+  accent: string;
+  bgApp: string;
+  bgPanel: string;
+  bgCard: string;
+  bgInput: string;
+  border: string;
+  textMain: string;
+  textMuted: string;
+  danger: string;
+  dangerBorder: string;
+}
+
+export const DEFAULT_THEME: ThemeColors = {
+  highlight: "#3fb950",
+  accent: "#238636",
+  bgApp: "#0d1117",
+  bgPanel: "#161b22",
+  bgCard: "#21262d",
+  bgInput: "#090d11",
+  border: "#30363d",
+  textMain: "#e6edf3",
+  textMuted: "#8b949e",
+  danger: "#f85149",
+  dangerBorder: "#da3633",
+};
+
+export const HIGHLIGHT_PRESETS: { name: string; highlight: string; accent: string }[] = [
+  { name: "GitHub Green (Default)", highlight: "#3fb950", accent: "#238636" },
+  { name: "Ubuntu Orange", highlight: "#e95420", accent: "#c74112" },
+  { name: "Ocean Blue", highlight: "#58a6ff", accent: "#1f6feb" },
+  { name: "Cyan / Teal", highlight: "#2dd4bf", accent: "#0d9488" },
+  { name: "Purple / Violet", highlight: "#a78bfa", accent: "#7c3aed" },
+  { name: "Amber / Gold", highlight: "#f59e0b", accent: "#b45309" },
+  { name: "Rose / Pink", highlight: "#f472b6", accent: "#db2777" },
+];
+
+export const THEME_COLOR_FIELDS: {
+  key: keyof ThemeColors;
+  label: string;
+  desc: string;
+}[] = [
+  { key: "highlight", label: "Highlight / Active", desc: "URLs, active badges, icons & buttons" },
+  { key: "accent", label: "Accent Border / Fill", desc: "Primary button borders & active tint" },
+  { key: "bgApp", label: "App Background", desc: "Main window background" },
+  { key: "bgPanel", label: "Header & Panels", desc: "Top bar, cards & modals" },
+  { key: "bgCard", label: "Buttons & Rows", desc: "Secondary buttons & badges" },
+  { key: "bgInput", label: "Inputs & Log Drawer", desc: "Text inputs, dropdowns & logs" },
+  { key: "border", label: "Borders & Dividers", desc: "Card borders & row dividers" },
+  { key: "textMain", label: "Primary Text", desc: "Headings, project names & buttons" },
+  { key: "textMuted", label: "Muted Text", desc: "Paths, labels & secondary text" },
+  { key: "danger", label: "Danger Text", desc: "Stop button text & error messages" },
+  { key: "dangerBorder", label: "Danger Border / Fill", desc: "Stop button border & background tint" },
+];
+
+function applyThemeToDocument(theme: ThemeColors) {
+  if (typeof document === "undefined") return;
+  const root = document.documentElement;
+  root.style.setProperty("--c-highlight", theme.highlight);
+  root.style.setProperty("--c-accent", theme.accent);
+  root.style.setProperty("--c-bg-app", theme.bgApp);
+  root.style.setProperty("--c-bg-panel", theme.bgPanel);
+  root.style.setProperty("--c-bg-card", theme.bgCard);
+  root.style.setProperty("--c-bg-input", theme.bgInput);
+  root.style.setProperty("--c-border", theme.border);
+  root.style.setProperty("--c-text-main", theme.textMain);
+  root.style.setProperty("--c-text-muted", theme.textMuted);
+  root.style.setProperty("--c-danger", theme.danger);
+  root.style.setProperty("--c-danger-border", theme.dangerBorder);
+}
 
 export interface CustomCommand {
   id: string;
@@ -123,13 +202,13 @@ const API_BASE =
     ? "http://127.0.0.1:1420"
     : "";
 
-// Reusable soft-green and soft-red button classes
+// Reusable soft-accent and soft-danger button classes
 const BTN_GREEN =
-  "bg-[#238636]/20 hover:bg-[#238636]/35 text-[#3fb950] border border-[#238636]";
+  "bg-th-accent/20 hover:bg-th-accent/35 text-th-highlight border border-th-accent";
 const BTN_RED =
-  "bg-[#da3633]/20 hover:bg-[#da3633]/35 text-[#f85149] border border-[#da3633]";
+  "bg-th-danger-border/20 hover:bg-th-danger-border/35 text-th-danger border border-th-danger-border";
 const INPUT_BASE =
-  "h-8 bg-[#090d11] text-[#e6edf3] border border-[#30363d] rounded-md px-2.5 text-xs focus:outline-none focus:border-[#238636]";
+  "h-8 bg-th-bg-input text-th-text-main border border-th-border rounded-md px-2.5 text-xs focus:outline-none focus:border-th-accent";
 
 /**
  * Custom dark-themed Dropdown Select that matches exact 32px (h-8) input height
@@ -165,14 +244,14 @@ function CustomSelect({
       <button
         type="button"
         onClick={() => setOpen(!open)}
-        className="h-8 w-full bg-[#090d11] hover:bg-[#0d1117] text-[#e6edf3] border border-[#30363d] focus:border-[#238636] rounded-md px-2.5 text-xs flex items-center justify-between gap-2 transition cursor-pointer"
+        className="h-8 w-full bg-th-bg-input hover:bg-th-bg-app text-th-text-main border border-th-border focus:border-th-accent rounded-md px-2.5 text-xs flex items-center justify-between gap-2 transition cursor-pointer"
       >
         <span className="truncate">{selected?.label || value}</span>
-        <ChevronDown className="w-3.5 h-3.5 text-[#8b949e] shrink-0" />
+        <ChevronDown className="w-3.5 h-3.5 text-th-text-muted shrink-0" />
       </button>
 
       {open && (
-        <div className="absolute left-0 right-0 mt-1 bg-[#161b22] border border-[#30363d] rounded-md shadow-xl z-50 max-h-56 overflow-y-auto py-1">
+        <div className="absolute left-0 right-0 mt-1 bg-th-bg-panel border border-th-border rounded-md shadow-xl z-50 max-h-56 overflow-y-auto py-1">
           {options.map((opt) => {
             const isSelected = opt.value === value;
             return (
@@ -185,12 +264,12 @@ function CustomSelect({
                 }}
                 className={`w-full px-2.5 py-1.5 text-left text-xs flex items-center justify-between gap-2 transition cursor-pointer ${
                   isSelected
-                    ? "bg-[#238636]/25 text-[#3fb950] font-medium"
-                    : "text-[#e6edf3] hover:bg-[#21262d]"
+                    ? "bg-th-accent/25 text-th-highlight font-medium"
+                    : "text-th-text-main hover:bg-th-bg-card"
                 }`}
               >
                 <span className="truncate">{opt.label}</span>
-                {isSelected && <Check className="w-3.5 h-3.5 text-[#3fb950] shrink-0" />}
+                {isSelected && <Check className="w-3.5 h-3.5 text-th-highlight shrink-0" />}
               </button>
             );
           })}
@@ -229,6 +308,16 @@ export default function App() {
   const [notesModalProject, setNotesModalProject] = useState<string | null>(null);
   const [notesDraft, setNotesDraft] = useState("");
 
+  // Theme / Colors customization modal state
+  const [themeColors, setThemeColors] = useState<ThemeColors>(DEFAULT_THEME);
+  const [showThemeModal, setShowThemeModal] = useState(false);
+
+  // Custom Titlebar Menu & About modal state
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [showAboutModal, setShowAboutModal] = useState(false);
+  const [isMaximized, setIsMaximized] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
   // Inputs for adding URL or Command
   const [newUrlInput, setNewUrlInput] = useState("");
   const [newCmdLabel, setNewCmdLabel] = useState("");
@@ -257,6 +346,37 @@ export default function App() {
   const logsContainerRef = useRef<HTMLDivElement>(null);
   const logsEndRef = useRef<HTMLDivElement>(null);
 
+  useEffect(() => {
+    applyThemeToDocument(themeColors);
+  }, [themeColors]);
+
+  const saveThemeToServer = async (nextTheme: ThemeColors) => {
+    try {
+      await fetch(`${API_BASE}/api/settings`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ theme: nextTheme }),
+      });
+    } catch (e) {
+      console.error("Failed to save theme:", e);
+    }
+  };
+
+  const handleUpdateTheme = (patch: Partial<ThemeColors>) => {
+    setThemeColors((prev) => {
+      const next = { ...prev, ...patch };
+      applyThemeToDocument(next);
+      saveThemeToServer(next);
+      return next;
+    });
+  };
+
+  const handleResetTheme = () => {
+    setThemeColors(DEFAULT_THEME);
+    applyThemeToDocument(DEFAULT_THEME);
+    saveThemeToServer(DEFAULT_THEME);
+  };
+
   const fetchBootstrap = async (force = false) => {
     try {
       const res = await fetch(`${API_BASE}/api/bootstrap${force ? "?force=1" : ""}`);
@@ -264,6 +384,11 @@ export default function App() {
       if (data.settings?.projectsRoot) {
         setProjectsRoot(data.settings.projectsRoot);
         if (!editingRoot) setRootInput(data.settings.projectsRoot);
+      }
+      if (data.settings?.theme) {
+        const mergedTheme: ThemeColors = { ...DEFAULT_THEME, ...data.settings.theme };
+        setThemeColors(mergedTheme);
+        applyThemeToDocument(mergedTheme);
       }
       setProjects(data.projects || []);
       setChromeProfiles(data.chromeProfiles || []);
@@ -341,6 +466,65 @@ export default function App() {
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, [sshDropdownOpen]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, [menuOpen]);
+
+  const handleWindowMinimize = async () => {
+    try {
+      await getCurrentWindow().minimize();
+    } catch {
+      // ignore if running in browser
+    }
+  };
+
+  const handleWindowToggleMaximize = async () => {
+    try {
+      const win = getCurrentWindow();
+      await win.toggleMaximize();
+      const max = await win.isMaximized();
+      setIsMaximized(max);
+    } catch {
+      // ignore if running in browser
+    }
+  };
+
+  const handleWindowClose = async () => {
+    setMenuOpen(false);
+    try {
+      await getCurrentWindow().close();
+    } catch {
+      try {
+        await fetch(`${API_BASE}/api/window/close`, { method: "POST" });
+      } catch {
+        // ignore
+      }
+      window.close();
+    }
+  };
+
+  const handleTitlebarMouseDown = async (e: React.MouseEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    const target = e.target as HTMLElement;
+    if (target.closest("button, input, a, [data-no-drag]")) return;
+    if (e.detail === 2) {
+      await handleWindowToggleMaximize();
+      return;
+    }
+    try {
+      await getCurrentWindow().startDragging();
+    } catch {
+      // ignore if running in browser
+    }
+  };
 
   // Always auto-scroll task output log drawer to the latest line
   useEffect(() => {
@@ -671,7 +855,163 @@ export default function App() {
   const isAnyBusy = Boolean(busyProject) || stoppingAll;
 
   return (
-    <div className="h-screen w-screen flex flex-col bg-[#0d1117] text-[#e6edf3] select-none overflow-hidden relative">
+    <div className="h-screen w-screen flex flex-col bg-th-bg-app text-th-text-main select-none overflow-hidden relative">
+      {/* THEME & COLORS CUSTOMIZATION MODAL */}
+      {showThemeModal && (
+        <div
+          onClick={() => setShowThemeModal(false)}
+          className="fixed inset-0 bg-black/70 backdrop-blur-[2px] z-50 flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-2xl bg-th-bg-panel border border-th-border rounded-lg shadow-2xl p-5 flex flex-col max-h-[88vh]"
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-th-border pb-3 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="p-1.5 rounded-md bg-th-accent/20 border border-th-accent text-th-highlight shrink-0">
+                  <Palette className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-th-text-main truncate">
+                    Theme & Colors
+                  </h3>
+                  <p className="text-[11px] text-th-text-muted">
+                    Choose a highlight preset or customize every UI color (saved in ~/.config/orchestrator/settings.json)
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowThemeModal(false)}
+                className="text-th-text-muted hover:text-th-text-main transition cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto py-4 space-y-5 pr-1">
+              {/* Quick Highlight Color Presets */}
+              <div className="space-y-2">
+                <div className="text-xs font-semibold text-th-text-main">
+                  Highlight Color Presets
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {HIGHLIGHT_PRESETS.map((preset) => {
+                    const isActive =
+                      themeColors.highlight.toLowerCase() === preset.highlight.toLowerCase() &&
+                      themeColors.accent.toLowerCase() === preset.accent.toLowerCase();
+                    return (
+                      <button
+                        key={preset.name}
+                        type="button"
+                        onClick={() =>
+                          handleUpdateTheme({
+                            highlight: preset.highlight,
+                            accent: preset.accent,
+                          })
+                        }
+                        className={`h-8 px-3 rounded-md border text-xs font-medium flex items-center gap-2 transition cursor-pointer ${
+                          isActive
+                            ? "bg-th-accent/25 border-th-accent text-th-highlight"
+                            : "bg-th-bg-card hover:bg-th-border border-th-border text-th-text-main"
+                        }`}
+                      >
+                        <span
+                          className="w-3 h-3 rounded-full shrink-0 border border-white/20"
+                          style={{ backgroundColor: preset.highlight }}
+                        />
+                        <span>{preset.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* All Customizable Theme Colors Grid */}
+              <div className="space-y-2">
+                <div className="text-xs font-semibold text-th-text-main">
+                  All Colors
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {THEME_COLOR_FIELDS.map((field) => {
+                    const val = themeColors[field.key] || DEFAULT_THEME[field.key];
+                    const isModified =
+                      val.toLowerCase() !== DEFAULT_THEME[field.key].toLowerCase();
+                    return (
+                      <div
+                        key={field.key}
+                        className="p-2.5 rounded-md bg-th-bg-input border border-th-border flex items-center justify-between gap-2.5"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-medium text-th-text-main flex items-center gap-1.5">
+                            <span className="truncate">{field.label}</span>
+                            {isModified && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleUpdateTheme({
+                                    [field.key]: DEFAULT_THEME[field.key],
+                                  })
+                                }
+                                title={`Reset to default (${DEFAULT_THEME[field.key]})`}
+                                className="text-[10px] text-th-highlight hover:underline cursor-pointer shrink-0"
+                              >
+                                Reset
+                              </button>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-th-text-muted truncate">
+                            {field.desc}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <input
+                            type="color"
+                            value={/^#[0-9a-fA-F]{6}$/.test(val) ? val : DEFAULT_THEME[field.key]}
+                            onChange={(e) =>
+                              handleUpdateTheme({ [field.key]: e.target.value })
+                            }
+                            className="w-7 h-7 rounded border border-th-border bg-transparent cursor-pointer p-0"
+                          />
+                          <input
+                            type="text"
+                            value={val}
+                            onChange={(e) =>
+                              handleUpdateTheme({ [field.key]: e.target.value })
+                            }
+                            className="w-20 h-7 px-2 rounded bg-th-bg-panel border border-th-border text-xs font-mono text-th-text-main focus:outline-none focus:border-th-accent select-text"
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 pt-3 border-t border-th-border shrink-0">
+              <button
+                type="button"
+                onClick={handleResetTheme}
+                className="h-8 px-3 rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-xs font-medium text-th-text-main flex items-center gap-1.5 transition cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5 text-th-text-muted" />
+                <span>Reset All to Default</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowThemeModal(false)}
+                className={`h-8 px-4 rounded-md text-xs font-semibold transition cursor-pointer ${BTN_GREEN}`}
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* PROJECT NOTES MODAL */}
       {notesModalProject && (
         <div
@@ -680,18 +1020,18 @@ export default function App() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg bg-[#161b22] border border-[#30363d] rounded-lg shadow-2xl p-5 space-y-4"
+            className="w-full max-w-lg bg-th-bg-panel border border-th-border rounded-lg shadow-2xl p-5 space-y-4"
           >
-            <div className="flex items-center justify-between gap-3 border-b border-[#30363d] pb-3">
+            <div className="flex items-center justify-between gap-3 border-b border-th-border pb-3">
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="p-1.5 rounded-md bg-[#238636]/20 border border-[#238636] text-[#3fb950] shrink-0">
+                <div className="p-1.5 rounded-md bg-th-accent/20 border border-th-accent text-th-highlight shrink-0">
                   <StickyNote className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
                   <h3 className="text-sm font-bold text-white truncate">
                     Notes — {notesModalProject}
                   </h3>
-                  <p className="text-[11px] text-[#8b949e]">
+                  <p className="text-[11px] text-th-text-muted">
                     Saved locally in ~/.config/orchestrator/projects.json
                   </p>
                 </div>
@@ -699,7 +1039,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setNotesModalProject(null)}
-                className="text-[#8b949e] hover:text-white transition cursor-pointer"
+                className="text-th-text-muted hover:text-white transition cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -718,10 +1058,10 @@ export default function App() {
               placeholder="Write project notes, credentials, test accounts, URLs, or reminders..."
               rows={9}
               autoFocus
-              className="w-full p-3 rounded-md bg-[#090d11] border border-[#30363d] text-xs font-mono text-[#e6edf3] placeholder-[#484f58] focus:outline-none focus:border-[#238636] resize-y select-text"
+              className="w-full p-3 rounded-md bg-th-bg-input border border-th-border text-xs font-mono text-th-text-main placeholder-[#484f58] focus:outline-none focus:border-th-accent resize-y select-text"
             />
 
-            <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#30363d]">
+            <div className="flex items-center justify-between gap-2 pt-2 border-t border-th-border">
               <span className="text-[11px] text-[#484f58]">
                 Tip: Press Ctrl+Enter to save
               </span>
@@ -729,7 +1069,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setNotesModalProject(null)}
-                  className="h-8 px-3 rounded-md bg-[#21262d] hover:bg-[#30363d] border border-[#30363d] text-xs font-medium text-[#e6edf3] transition cursor-pointer"
+                  className="h-8 px-3 rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-xs font-medium text-th-text-main transition cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -754,16 +1094,16 @@ export default function App() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md bg-[#161b22] border border-[#30363d] rounded-lg shadow-2xl p-5 space-y-4"
+            className="w-full max-w-md bg-th-bg-panel border border-th-border rounded-lg shadow-2xl p-5 space-y-4"
           >
             <div className="flex items-start gap-3">
-              <div className="p-2 rounded-md bg-[#da3633]/20 border border-[#da3633] text-[#f85149] shrink-0">
+              <div className="p-2 rounded-md bg-th-danger-border/20 border border-th-danger-border text-th-danger shrink-0">
                 <AlertTriangle className="w-5 h-5" />
               </div>
               <div className="space-y-1">
                 <h3 className="text-sm font-bold text-white">Are you sure?</h3>
                 {confirmAction.type === "stop-one" ? (
-                  <p className="text-xs text-[#8b949e] leading-relaxed">
+                  <p className="text-xs text-th-text-muted leading-relaxed">
                     Stop all running Docker containers for{" "}
                     <span className="font-semibold text-white">
                       {confirmAction.project.name}
@@ -771,7 +1111,7 @@ export default function App() {
                     ?
                   </p>
                 ) : (
-                  <p className="text-xs text-[#8b949e] leading-relaxed">
+                  <p className="text-xs text-th-text-muted leading-relaxed">
                     Stop all running Docker containers across{" "}
                     <span className="font-semibold text-white">
                       {confirmAction.projectNames.join(", ")}
@@ -782,11 +1122,11 @@ export default function App() {
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#30363d]">
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-th-border">
               <button
                 type="button"
                 onClick={() => setConfirmAction(null)}
-                className="h-8 px-3 rounded-md bg-[#21262d] hover:bg-[#30363d] border border-[#30363d] text-xs font-medium text-[#e6edf3] transition cursor-pointer"
+                className="h-8 px-3 rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-xs font-medium text-th-text-main transition cursor-pointer"
               >
                 Cancel
               </button>
@@ -812,8 +1152,218 @@ export default function App() {
         </div>
       )}
 
+      {/* ABOUT ORCHESTRATOR MODAL */}
+      {showAboutModal && (
+        <div
+          onClick={() => setShowAboutModal(false)}
+          className="fixed inset-0 bg-black/70 backdrop-blur-[2px] z-50 flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-th-bg-panel border border-th-border rounded-lg shadow-2xl p-5 space-y-4"
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-th-border pb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 rounded-md bg-th-accent/20 border border-th-accent text-th-highlight shrink-0">
+                  <Info className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-th-text-main">
+                    Orchestrator
+                  </h3>
+                  <p className="text-[11px] text-th-text-muted font-mono">
+                    Version 1.0.0
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAboutModal(false)}
+                className="text-th-text-muted hover:text-th-text-main transition cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs text-th-text-muted leading-relaxed">
+              <p className="text-th-text-main">
+                Local development project switcher & Docker Compose orchestrator for Ubuntu.
+              </p>
+              <div className="p-3 rounded-md bg-th-bg-input border border-th-border space-y-1.5 font-mono text-[11px]">
+                <div className="flex justify-between gap-2">
+                  <span className="text-th-text-muted">Author:</span>
+                  <span className="text-th-text-main font-semibold">stone</span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-th-text-muted">Email:</span>
+                  <a
+                    href="mailto:stonemanhero@gmail.com"
+                    className="text-th-highlight hover:underline select-text"
+                  >
+                    stonemanhero@gmail.com
+                  </a>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-th-text-muted">GitHub:</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      fetch(`${API_BASE}/api/open/chrome`, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                          projectName: "orchestrator",
+                          chromeProfile: "Default",
+                          urls: ["https://github.com/stonemanhero/orchestrator"],
+                        }),
+                      })
+                    }
+                    className="text-th-highlight hover:underline flex items-center gap-1 cursor-pointer"
+                  >
+                    <span>github.com/stonemanhero/orchestrator</span>
+                    <ExternalLink className="w-3 h-3 shrink-0" />
+                  </button>
+                </div>
+                <div className="my-1 border-t border-th-border/60" />
+                <div className="flex justify-between gap-2">
+                  <span className="text-th-text-muted">Projects Root:</span>
+                  <span className="text-th-highlight truncate">{projectsRoot}</span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-th-text-muted">Config Path:</span>
+                  <span className="text-th-text-main">~/.config/orchestrator</span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-th-text-muted">Total Projects:</span>
+                  <span className="text-th-text-main">{projects.length}</span>
+                </div>
+              </div>
+              <p>
+                Manage Docker stacks, launch PhpStorm windows, open project-specific Google Chrome profiles, connect via SSH, and run background container/host tasks in one click.
+              </p>
+            </div>
+
+            <div className="flex items-center justify-end pt-2 border-t border-th-border">
+              <button
+                type="button"
+                onClick={() => setShowAboutModal(false)}
+                className={`h-8 px-4 rounded-md text-xs font-semibold transition cursor-pointer ${BTN_GREEN}`}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* CUSTOM FRAMELESS WINDOW TITLEBAR */}
+      <div
+        onMouseDown={handleTitlebarMouseDown}
+        className="h-9 bg-th-bg-input border-b border-th-border px-2.5 flex items-center justify-between shrink-0 select-none"
+      >
+        {/* Left: Menu Dropdown */}
+        <div ref={menuRef} className="relative flex items-center gap-2" data-no-drag>
+          <button
+            type="button"
+            onClick={() => setMenuOpen((prev) => !prev)}
+            className={`h-7 px-2.5 rounded-md border text-xs font-medium flex items-center gap-1.5 transition cursor-pointer ${
+              menuOpen
+                ? "bg-th-accent/25 border-th-accent text-th-highlight"
+                : "bg-th-bg-panel hover:bg-th-bg-card border-th-border text-th-text-main"
+            }`}
+          >
+            <Menu className="w-3.5 h-3.5 text-th-highlight" />
+            <span>Menu</span>
+            <ChevronDown className="w-3 h-3 text-th-text-muted" />
+          </button>
+
+          {menuOpen && (
+            <div className="absolute left-0 top-full mt-1 w-48 bg-th-bg-panel border border-th-border rounded-md shadow-2xl z-50 py-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setShowThemeModal(true);
+                }}
+                className="w-full px-3 py-2 text-left text-xs text-th-text-main hover:bg-th-bg-card flex items-center gap-2.5 transition cursor-pointer"
+              >
+                <Palette className="w-3.5 h-3.5 text-th-highlight shrink-0" />
+                <span>Theme & Colors</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setShowAboutModal(true);
+                }}
+                className="w-full px-3 py-2 text-left text-xs text-th-text-main hover:bg-th-bg-card flex items-center gap-2.5 transition cursor-pointer"
+              >
+                <Info className="w-3.5 h-3.5 text-th-highlight shrink-0" />
+                <span>About</span>
+              </button>
+
+              <div className="my-1 border-t border-th-border" />
+
+              <button
+                type="button"
+                onClick={handleWindowClose}
+                className="w-full px-3 py-2 text-left text-xs text-th-danger hover:bg-th-danger-border/20 flex items-center gap-2.5 transition cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5 text-th-danger shrink-0" />
+                <span>Exit</span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Center: Draggable Title */}
+        <div className="flex items-center gap-2 text-xs font-semibold text-th-text-muted pointer-events-none">
+          <span className="w-2 h-2 rounded-full bg-th-highlight" />
+          <span className="text-th-text-main tracking-tight">Orchestrator</span>
+          {selectedProject && (
+            <>
+              <span className="text-th-border">/</span>
+              <span className="text-th-highlight font-mono">{selectedProject.name}</span>
+            </>
+          )}
+        </div>
+
+        {/* Right: Minimize, Maximize, Close Window Controls */}
+        <div className="flex items-center gap-1" data-no-drag>
+          <button
+            type="button"
+            onClick={handleWindowMinimize}
+            title="Minimize"
+            className="w-7 h-7 rounded-md hover:bg-th-bg-card text-th-text-muted hover:text-th-text-main flex items-center justify-center transition cursor-pointer"
+          >
+            <Minus className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={handleWindowToggleMaximize}
+            title={isMaximized ? "Restore" : "Maximize"}
+            className="w-7 h-7 rounded-md hover:bg-th-bg-card text-th-text-muted hover:text-th-text-main flex items-center justify-center transition cursor-pointer"
+          >
+            {isMaximized ? (
+              <Copy className="w-3 h-3" />
+            ) : (
+              <Square className="w-3 h-3" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={handleWindowClose}
+            title="Close"
+            className="w-7 h-7 rounded-md hover:bg-th-danger-border/30 text-th-text-muted hover:text-th-danger flex items-center justify-center transition cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+
       {/* TOP BAR: Active Environment Banner + Search + Filters */}
-      <header className="bg-[#161b22] border-b border-[#30363d] px-4 sm:px-5 py-3 flex flex-col gap-3 shrink-0">
+      <header className="bg-th-bg-panel border-b border-th-border px-4 sm:px-5 py-3 flex flex-col gap-3 shrink-0">
         {/* Top Row: App Title & Changeable Projects Directory + Active Docker Status */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2.5">
@@ -821,17 +1371,13 @@ export default function App() {
               <button
                 onClick={() => setSelectedName(null)}
                 disabled={isAnyBusy}
-                className="h-8 flex items-center gap-1.5 px-3 rounded-md bg-[#21262d] hover:bg-[#30363d] border border-[#30363d] text-xs font-medium text-[#e6edf3] transition cursor-pointer"
+                className="h-8 flex items-center gap-1.5 px-3 rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-xs font-medium text-th-text-main transition cursor-pointer"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 <span>Back to All Projects</span>
               </button>
             ) : (
               <>
-                <span className="text-sm font-bold tracking-tight text-white">
-                  Orchestrator
-                </span>
-
                 {/* Changeable Projects Folder Path */}
                 {!editingRoot ? (
                   <button
@@ -841,12 +1387,12 @@ export default function App() {
                     }}
                     disabled={isAnyBusy}
                     title="Click to change your root Projects directory"
-                    className="h-7 px-2.5 rounded-md bg-[#090d11] hover:bg-[#21262d] border border-[#30363d] text-xs text-[#8b949e] hover:text-[#e6edf3] flex items-center gap-1.5 font-mono transition cursor-pointer"
+                    className="h-8 px-2.5 rounded-md bg-th-bg-input hover:bg-th-bg-card border border-th-border text-xs text-th-text-muted hover:text-th-text-main flex items-center gap-1.5 font-mono transition cursor-pointer"
                   >
-                    <FolderOpen className="w-3.5 h-3.5 text-[#3fb950]" />
+                    <FolderOpen className="w-3.5 h-3.5 text-th-highlight" />
                     <span>{projectsRoot}</span>
                     <span className="text-[11px] text-[#484f58]">({projects.length})</span>
-                    <Edit3 className="w-3 h-3 text-[#8b949e] ml-0.5" />
+                    <Edit3 className="w-3 h-3 text-th-text-muted ml-0.5" />
                   </button>
                 ) : (
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -872,12 +1418,12 @@ export default function App() {
                         setEditingRoot(false);
                         setRootError(null);
                       }}
-                      className="h-8 px-2.5 rounded-md bg-[#21262d] hover:bg-[#30363d] border border-[#30363d] text-xs text-[#8b949e] cursor-pointer"
+                      className="h-8 px-2.5 rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-xs text-th-text-muted cursor-pointer"
                     >
                       Cancel
                     </button>
                     {rootError && (
-                      <span className="text-xs text-[#f85149]">{rootError}</span>
+                      <span className="text-xs text-th-danger">{rootError}</span>
                     )}
                   </div>
                 )}
@@ -885,13 +1431,13 @@ export default function App() {
             )}
           </div>
 
-          {/* Right side: Currently Running Docker Status + Task Logs Toggle */}
+          {/* Right side: Currently Running Docker Status + Task Logs Toggle + Refresh */}
           <div className="flex flex-wrap items-center gap-2">
             {runningProjects.length > 0 ? (
-              <div className="h-8 flex items-center gap-2 px-3 rounded-md bg-[#238636]/15 border border-[#238636] text-xs">
-                <span className="w-2 h-2 rounded-full bg-[#3fb950]" />
-                <span className="text-[#8b949e] hidden sm:inline">Active Docker:</span>
-                <span className="font-semibold text-[#3fb950]">
+              <div className="h-8 flex items-center gap-2 px-3 rounded-md bg-th-accent/15 border border-th-accent text-xs">
+                <span className="w-2 h-2 rounded-full bg-th-highlight" />
+                <span className="text-th-text-muted hidden sm:inline">Active Docker:</span>
+                <span className="font-semibold text-th-highlight">
                   {runningProjects.map((p) => p.name).join(", ")}
                 </span>
                 <button
@@ -903,7 +1449,7 @@ export default function App() {
                 </button>
               </div>
             ) : (
-              <div className="h-8 flex items-center px-3 rounded-md bg-[#1c2128] border border-[#30363d] text-xs text-[#8b949e]">
+              <div className="h-8 flex items-center px-3 rounded-md bg-th-bg-card border border-th-border text-xs text-th-text-muted">
                 No Docker running
               </div>
             )}
@@ -914,7 +1460,7 @@ export default function App() {
               className={`h-8 flex items-center gap-1.5 px-3 rounded-md text-xs font-medium transition cursor-pointer ${
                 showLogsDrawer
                   ? BTN_GREEN
-                  : "bg-[#21262d] hover:bg-[#30363d] border border-[#30363d] text-[#e6edf3]"
+                  : "bg-th-bg-card hover:bg-th-border border border-th-border text-th-text-main"
               }`}
             >
               <Terminal className="w-3.5 h-3.5" />
@@ -929,7 +1475,7 @@ export default function App() {
               onClick={() => fetchBootstrap(true)}
               disabled={isAnyBusy}
               title="Refresh projects, PhpStorm windows & Docker status"
-              className="h-8 w-8 flex items-center justify-center rounded-md bg-[#21262d] hover:bg-[#30363d] border border-[#30363d] text-[#8b949e] hover:text-[#e6edf3] transition cursor-pointer"
+              className="h-8 w-8 flex items-center justify-center rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-th-text-muted hover:text-th-text-main transition cursor-pointer"
             >
               <RefreshCw className="w-3.5 h-3.5" />
             </button>
@@ -940,26 +1486,26 @@ export default function App() {
         {!selectedProject && (
           <div className="flex flex-wrap items-center gap-3">
             <div className="relative flex-1 min-w-[200px]">
-              <Search className="w-4 h-4 text-[#8b949e] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-4 h-4 text-th-text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 ref={searchInputRef}
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search..."
-                className="w-full h-9 pl-9 pr-16 bg-[#090d11] border border-[#30363d] rounded-md text-sm text-[#e6edf3] placeholder-[#8b949e] focus:outline-none focus:border-[#238636]"
+                className="w-full h-9 pl-9 pr-16 bg-th-bg-input border border-th-border rounded-md text-sm text-th-text-main placeholder-th-text-muted focus:outline-none focus:border-th-accent"
               />
               {search && (
                 <button
                   onClick={() => setSearch("")}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-[#8b949e] hover:text-white cursor-pointer"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-th-text-muted hover:text-white cursor-pointer"
                 >
                   Clear
                 </button>
               )}
             </div>
 
-            <div className="flex items-center bg-[#090d11] p-1 rounded-md border border-[#30363d] text-xs overflow-x-auto gap-1">
+            <div className="flex items-center bg-th-bg-input p-1 rounded-md border border-th-border text-xs overflow-x-auto gap-1">
               {(
                 [
                   { id: "all", label: "All" },
@@ -974,7 +1520,7 @@ export default function App() {
                   className={`px-3 py-1 rounded whitespace-nowrap transition cursor-pointer ${
                     filterMode === f.id
                       ? `${BTN_GREEN} font-medium`
-                      : "text-[#8b949e] hover:text-[#e6edf3] border border-transparent"
+                      : "text-th-text-muted hover:text-th-text-main border border-transparent"
                   }`}
                 >
                   {f.label}
@@ -991,18 +1537,18 @@ export default function App() {
           /* VIEW 1: CLEAN, RESPONSIVE PROJECT LIST */
           <div className="flex-1 overflow-y-auto">
             {/* Table Column Headers (Hidden on narrow screens) */}
-            <div className="hidden md:grid md:grid-cols-12 gap-4 px-5 py-2 bg-[#161b22]/60 border-b border-[#30363d] text-[11px] font-semibold uppercase tracking-wider text-[#8b949e] sticky top-0 z-10 backdrop-blur">
+            <div className="hidden md:grid md:grid-cols-12 gap-4 px-5 py-2 bg-th-bg-panel/60 border-b border-th-border text-[11px] font-semibold uppercase tracking-wider text-th-text-muted sticky top-0 z-10 backdrop-blur">
               <div className="col-span-3">Project</div>
               <div className="col-span-3">Details</div>
               <div className="col-span-6 text-right">Actions</div>
             </div>
 
             {filteredProjects.length === 0 ? (
-              <div className="p-12 text-center text-sm text-[#8b949e]">
+              <div className="p-12 text-center text-sm text-th-text-muted">
                 No projects match "{search}"
               </div>
             ) : (
-              <div className="divide-y divide-[#21262d]">
+              <div className="divide-y divide-th-bg-card">
                 {filteredProjects.map((proj) => {
                   const isBusy = busyProject === proj.name;
                   const activeProfile = chromeProfiles.find(
@@ -1020,8 +1566,8 @@ export default function App() {
                       key={proj.name}
                       className={`flex flex-col md:grid md:grid-cols-12 gap-3 md:gap-4 md:items-center px-4 sm:px-5 py-3 transition ${
                         proj.isRunning
-                          ? "bg-[#238636]/10 hover:bg-[#238636]/15"
-                          : "hover:bg-[#161b22]"
+                          ? "bg-th-accent/10 hover:bg-th-accent/15"
+                          : "hover:bg-th-bg-panel"
                       }`}
                     >
                       {/* Col 1: Favorite + Status Dot + Project Name + Hover Info Tooltip */}
@@ -1036,8 +1582,8 @@ export default function App() {
                           title="Pin to top"
                           className={`shrink-0 cursor-pointer ${
                             proj.config.favorite
-                              ? "text-[#3fb950]"
-                              : "text-[#30363d] hover:text-[#8b949e]"
+                              ? "text-th-highlight"
+                              : "text-th-border hover:text-th-text-muted"
                           }`}
                         >
                           <Star className="w-4 h-4 fill-current" />
@@ -1046,10 +1592,10 @@ export default function App() {
                         <span
                           className={`w-2.5 h-2.5 rounded-full shrink-0 ${
                             proj.isRunning
-                              ? "bg-[#3fb950]"
+                              ? "bg-th-highlight"
                               : proj.hasDockerCompose
                               ? "bg-[#484f58]"
-                              : "bg-[#21262d]"
+                              : "bg-th-bg-card"
                           }`}
                         />
 
@@ -1058,7 +1604,7 @@ export default function App() {
                             <button
                               onClick={() => setSelectedName(proj.name)}
                               disabled={isAnyBusy}
-                              className="font-semibold text-sm text-[#e6edf3] hover:text-[#3fb950] truncate text-left cursor-pointer"
+                              className="font-semibold text-sm text-th-text-main hover:text-th-highlight truncate text-left cursor-pointer"
                             >
                               {proj.name}
                             </button>
@@ -1067,19 +1613,19 @@ export default function App() {
                             <div className="relative group/info shrink-0 flex items-center">
                               <span
                                 title={`On Activate: ${switchSummary}`}
-                                className="text-[#8b949e] hover:text-[#e6edf3] p-0.5 rounded transition cursor-help"
+                                className="text-th-text-muted hover:text-th-text-main p-0.5 rounded transition cursor-help"
                               >
                                 <Info className="w-3.5 h-3.5" />
                               </span>
-                              <div className="hidden group-hover/info:block absolute left-0 top-full mt-1.5 z-30 w-max max-w-xs sm:max-w-sm px-3 py-2 rounded-md bg-[#161b22] border border-[#30363d] shadow-xl text-[11px] text-[#e6edf3] pointer-events-none">
-                                <div className="font-semibold text-[#3fb950] mb-0.5">
+                              <div className="hidden group-hover/info:block absolute left-0 top-full mt-1.5 z-30 w-max max-w-xs sm:max-w-sm px-3 py-2 rounded-md bg-th-bg-panel border border-th-border shadow-xl text-[11px] text-th-text-main pointer-events-none">
+                                <div className="font-semibold text-th-highlight mb-0.5">
                                   On Activate
                                 </div>
-                                <div className="text-[#8b949e] whitespace-normal leading-relaxed">
+                                <div className="text-th-text-muted whitespace-normal leading-relaxed">
                                   {switchSummary}
                                 </div>
                                 {proj.isRunning && (
-                                  <div className="mt-1 pt-1 border-t border-[#30363d] text-[#3fb950]">
+                                  <div className="mt-1 pt-1 border-t border-th-border text-th-highlight">
                                     Running:{" "}
                                     {proj.runningContainers
                                       .map((c) => c.composeService || c.name)
@@ -1090,13 +1636,13 @@ export default function App() {
                             </div>
 
                             {proj.isRunning && (
-                              <span className="px-2 py-0.5 text-[10px] font-semibold bg-[#238636]/20 text-[#3fb950] border border-[#238636] rounded shrink-0">
+                              <span className="px-2 py-0.5 text-[10px] font-semibold bg-th-accent/20 text-th-highlight border border-th-accent rounded shrink-0">
                                 ACTIVE ({proj.runningContainers.length})
                               </span>
                             )}
                           </div>
                           {proj.isRunning && (
-                            <div className="text-[11px] text-[#8b949e] truncate mt-0.5">
+                            <div className="text-[11px] text-th-text-muted truncate mt-0.5">
                               Running:{" "}
                               {proj.runningContainers
                                 .map((c) => c.composeService || c.name)
@@ -1109,21 +1655,21 @@ export default function App() {
                       {/* Col 2: Chrome Profile, Primary URL (Green), and Git Remote */}
                       <div className="md:col-span-3 min-w-0 text-xs pl-7 md:pl-0">
                         {primaryUrl ? (
-                          <div className="truncate text-[#3fb950] font-mono">
+                          <div className="truncate text-th-highlight font-mono">
                             {primaryUrl}
                           </div>
                         ) : (
                           <div className="text-[#484f58]">No URL configured</div>
                         )}
-                        <div className="text-[11px] text-[#8b949e] truncate mt-0.5">
+                        <div className="text-[11px] text-th-text-muted truncate mt-0.5">
                           Chrome: {activeProfile?.name || "Default"}
                         </div>
                         {proj.gitRemote && (
                           <div
                             title={proj.gitRemote}
-                            className="flex items-center gap-1 text-[11px] text-[#8b949e] font-mono truncate mt-0.5"
+                            className="flex items-center gap-1 text-[11px] text-th-text-muted font-mono truncate mt-0.5"
                           >
-                            <GitBranch className="w-3 h-3 text-[#3fb950] shrink-0" />
+                            <GitBranch className="w-3 h-3 text-th-highlight shrink-0" />
                             <span className="truncate">{proj.gitRemote}</span>
                           </div>
                         )}
@@ -1171,8 +1717,8 @@ export default function App() {
                           }
                           className={`h-8 whitespace-nowrap shrink-0 px-2.5 rounded-md border text-xs font-medium flex items-center gap-1.5 transition ${
                             proj.isPhpStormOpen
-                              ? "bg-[#161b22] border-[#21262d] text-[#484f58] cursor-not-allowed"
-                              : "bg-[#21262d] hover:bg-[#30363d] border-[#30363d] text-[#e6edf3] cursor-pointer"
+                              ? "bg-th-bg-panel border-th-bg-card text-[#484f58] cursor-not-allowed"
+                              : "bg-th-bg-card hover:bg-th-border border-th-border text-th-text-main cursor-pointer"
                           }`}
                         >
                           <Code2 className="w-3.5 h-3.5 shrink-0" />
@@ -1183,9 +1729,9 @@ export default function App() {
                           onClick={() => handleOpenChrome(proj)}
                           disabled={isAnyBusy}
                           title={`Open Chrome (${activeProfile?.name || "Default"})`}
-                          className="h-8 whitespace-nowrap shrink-0 px-2.5 rounded-md bg-[#21262d] hover:bg-[#30363d] border border-[#30363d] text-[#e6edf3] text-xs font-medium flex items-center gap-1.5 transition cursor-pointer"
+                          className="h-8 whitespace-nowrap shrink-0 px-2.5 rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-th-text-main text-xs font-medium flex items-center gap-1.5 transition cursor-pointer"
                         >
-                          <Globe className="w-3.5 h-3.5 shrink-0 text-[#8b949e]" />
+                          <Globe className="w-3.5 h-3.5 shrink-0 text-th-text-muted" />
                           <span>Chrome</span>
                         </button>
 
@@ -1197,11 +1743,11 @@ export default function App() {
                               ? `Notes: ${proj.config.notes}`
                               : "Add or view project notes"
                           }
-                          className="h-8 whitespace-nowrap shrink-0 px-2.5 rounded-md bg-[#21262d] hover:bg-[#30363d] border border-[#30363d] text-[#e6edf3] text-xs font-medium flex items-center gap-1.5 transition cursor-pointer"
+                          className="h-8 whitespace-nowrap shrink-0 px-2.5 rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-th-text-main text-xs font-medium flex items-center gap-1.5 transition cursor-pointer"
                         >
                           <StickyNote
                             className={`w-3.5 h-3.5 shrink-0 ${
-                              hasNotes ? "text-[#3fb950]" : "text-[#8b949e]"
+                              hasNotes ? "text-th-highlight" : "text-th-text-muted"
                             }`}
                           />
                           <span>Notes</span>
@@ -1211,9 +1757,9 @@ export default function App() {
                           onClick={() => setSelectedName(proj.name)}
                           disabled={isAnyBusy}
                           title="Configure startup steps, Chrome profile, URLs, SSH sessions, and working directories for commands"
-                          className="h-8 whitespace-nowrap shrink-0 px-2.5 rounded-md bg-[#21262d] hover:bg-[#30363d] border border-[#30363d] text-[#e6edf3] text-xs font-medium flex items-center gap-1.5 transition cursor-pointer"
+                          className="h-8 whitespace-nowrap shrink-0 px-2.5 rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-th-text-main text-xs font-medium flex items-center gap-1.5 transition cursor-pointer"
                         >
-                          <Settings2 className="w-3.5 h-3.5 shrink-0 text-[#8b949e]" />
+                          <Settings2 className="w-3.5 h-3.5 shrink-0 text-th-text-muted" />
                           <span>Manage</span>
                         </button>
                       </div>
@@ -1228,7 +1774,7 @@ export default function App() {
           <div className="flex-1 overflow-y-auto p-4 sm:p-6">
             <div className="w-full space-y-5">
               {/* Project Status & Action Header Card */}
-              <div className="bg-[#161b22] border border-[#30363d] rounded-lg p-4 sm:p-5 flex flex-col gap-4">
+              <div className="bg-th-bg-panel border border-th-border rounded-lg p-4 sm:p-5 flex flex-col gap-4">
                 <div className="flex flex-col xl:flex-row xl:items-start xl:justify-between gap-4">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2.5">
@@ -1236,29 +1782,29 @@ export default function App() {
                         {selectedProject.name}
                       </h1>
                       {selectedProject.isRunning ? (
-                        <span className="px-2.5 py-0.5 rounded text-xs font-semibold bg-[#238636]/20 text-[#3fb950] border border-[#238636] shrink-0">
+                        <span className="px-2.5 py-0.5 rounded text-xs font-semibold bg-th-accent/20 text-th-highlight border border-th-accent shrink-0">
                           ACTIVE ({selectedProject.runningContainers.length} containers running)
                         </span>
                       ) : selectedProject.hasDockerCompose ? (
-                        <span className="px-2.5 py-0.5 rounded text-xs bg-[#21262d] text-[#8b949e] border border-[#30363d] shrink-0">
+                        <span className="px-2.5 py-0.5 rounded text-xs bg-th-bg-card text-th-text-muted border border-th-border shrink-0">
                           Docker Stopped
                         </span>
                       ) : (
-                        <span className="px-2.5 py-0.5 rounded text-xs bg-[#21262d] text-[#8b949e] border border-[#30363d] shrink-0">
+                        <span className="px-2.5 py-0.5 rounded text-xs bg-th-bg-card text-th-text-muted border border-th-border shrink-0">
                           No Docker Compose
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-[#8b949e] font-mono mt-1 break-all">
+                    <p className="text-xs text-th-text-muted font-mono mt-1 break-all">
                       {selectedProject.path}
                     </p>
                     {selectedProject.gitRemote && (
-                      <p className="text-xs text-[#8b949e] font-mono mt-1 flex items-center gap-1.5 break-all">
-                        <GitBranch className="w-3.5 h-3.5 text-[#3fb950] shrink-0" />
+                      <p className="text-xs text-th-text-muted font-mono mt-1 flex items-center gap-1.5 break-all">
+                        <GitBranch className="w-3.5 h-3.5 text-th-highlight shrink-0" />
                         <span>{selectedProject.gitRemote}</span>
                       </p>
                     )}
-                    <p className="text-xs text-[#3fb950] mt-1.5">
+                    <p className="text-xs text-th-highlight mt-1.5">
                       <strong>On Activate:</strong> {getSwitchSummary(selectedProject)}
                     </p>
                   </div>
@@ -1313,8 +1859,8 @@ export default function App() {
                       }
                       className={`h-8 whitespace-nowrap shrink-0 flex items-center gap-1.5 px-3 rounded-md border text-xs font-medium transition ${
                         selectedProject.isPhpStormOpen
-                          ? "bg-[#161b22] border-[#21262d] text-[#484f58] cursor-not-allowed"
-                          : "bg-[#21262d] hover:bg-[#30363d] border-[#30363d] text-[#e6edf3] cursor-pointer"
+                          ? "bg-th-bg-panel border-th-bg-card text-[#484f58] cursor-not-allowed"
+                          : "bg-th-bg-card hover:bg-th-border border-th-border text-th-text-main cursor-pointer"
                       }`}
                     >
                       <Code2 className="w-3.5 h-3.5 shrink-0" />
@@ -1326,7 +1872,7 @@ export default function App() {
                     <button
                       onClick={() => handleOpenTerminal(selectedProject.name)}
                       disabled={isAnyBusy}
-                      className="h-8 whitespace-nowrap shrink-0 flex items-center gap-1.5 px-3 rounded-md bg-[#21262d] hover:bg-[#30363d] border border-[#30363d] text-[#e6edf3] text-xs font-medium transition cursor-pointer"
+                      className="h-8 whitespace-nowrap shrink-0 flex items-center gap-1.5 px-3 rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-th-text-main text-xs font-medium transition cursor-pointer"
                     >
                       <Terminal className="w-3.5 h-3.5 shrink-0" />
                       <span>Host Terminal</span>
@@ -1340,13 +1886,13 @@ export default function App() {
                           ? `Notes: ${selectedProject.config.notes}`
                           : "Add or view project notes"
                       }
-                      className="h-8 whitespace-nowrap shrink-0 flex items-center gap-1.5 px-3 rounded-md bg-[#21262d] hover:bg-[#30363d] border border-[#30363d] text-[#e6edf3] text-xs font-medium transition cursor-pointer"
+                      className="h-8 whitespace-nowrap shrink-0 flex items-center gap-1.5 px-3 rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-th-text-main text-xs font-medium transition cursor-pointer"
                     >
                       <StickyNote
                         className={`w-3.5 h-3.5 shrink-0 ${
                           selectedProject.config.notes?.trim()
-                            ? "text-[#3fb950]"
-                            : "text-[#8b949e]"
+                            ? "text-th-highlight"
+                            : "text-th-text-muted"
                         }`}
                       />
                       <span>Notes</span>
@@ -1363,9 +1909,9 @@ export default function App() {
                         }
                         disabled={isAnyBusy}
                         title={`Launch SSH: ${selectedProject.config.sshSessions![0].command}`}
-                        className="h-8 whitespace-nowrap shrink-0 flex items-center gap-1.5 px-3 rounded-md bg-[#21262d] hover:bg-[#30363d] border border-[#30363d] text-[#e6edf3] text-xs font-medium transition cursor-pointer"
+                        className="h-8 whitespace-nowrap shrink-0 flex items-center gap-1.5 px-3 rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-th-text-main text-xs font-medium transition cursor-pointer"
                       >
-                        <KeyRound className="w-3.5 h-3.5 shrink-0 text-[#3fb950]" />
+                        <KeyRound className="w-3.5 h-3.5 shrink-0 text-th-highlight" />
                         <span>
                           {selectedProject.config.sshSessions![0].label
                             ? `SSH (${selectedProject.config.sshSessions![0].label})`
@@ -1381,21 +1927,21 @@ export default function App() {
                           onClick={() => setSshDropdownOpen((prev) => !prev)}
                           disabled={isAnyBusy}
                           title="Choose an SSH session to launch"
-                          className="h-8 whitespace-nowrap flex items-center gap-1.5 px-3 rounded-md bg-[#21262d] hover:bg-[#30363d] border border-[#30363d] text-[#e6edf3] text-xs font-medium transition cursor-pointer"
+                          className="h-8 whitespace-nowrap flex items-center gap-1.5 px-3 rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-th-text-main text-xs font-medium transition cursor-pointer"
                         >
-                          <KeyRound className="w-3.5 h-3.5 shrink-0 text-[#3fb950]" />
+                          <KeyRound className="w-3.5 h-3.5 shrink-0 text-th-highlight" />
                           <span>
                             SSH Access ({(selectedProject.config.sshSessions || []).length})
                           </span>
                           <ChevronDown
-                            className={`w-3.5 h-3.5 text-[#8b949e] transition-transform ${
+                            className={`w-3.5 h-3.5 text-th-text-muted transition-transform ${
                               sshDropdownOpen ? "rotate-180" : ""
                             }`}
                           />
                         </button>
 
                         {sshDropdownOpen && (
-                          <div className="absolute right-0 top-full mt-1.5 z-40 w-64 rounded-md bg-[#161b22] border border-[#30363d] shadow-2xl py-1 divide-y divide-[#21262d]">
+                          <div className="absolute right-0 top-full mt-1.5 z-40 w-64 rounded-md bg-th-bg-panel border border-th-border shadow-2xl py-1 divide-y divide-th-bg-card">
                             {(selectedProject.config.sshSessions || []).map(
                               (ssh, idx) => (
                                 <button
@@ -1405,14 +1951,14 @@ export default function App() {
                                     setSshDropdownOpen(false);
                                     handleOpenSsh(selectedProject.name, ssh);
                                   }}
-                                  className="w-full px-3 py-2 text-left hover:bg-[#21262d] transition flex items-start gap-2.5 cursor-pointer"
+                                  className="w-full px-3 py-2 text-left hover:bg-th-bg-card transition flex items-start gap-2.5 cursor-pointer"
                                 >
-                                  <KeyRound className="w-3.5 h-3.5 text-[#3fb950] shrink-0 mt-0.5" />
+                                  <KeyRound className="w-3.5 h-3.5 text-th-highlight shrink-0 mt-0.5" />
                                   <div className="min-w-0 flex-1">
-                                    <div className="text-xs font-semibold text-[#e6edf3] truncate">
+                                    <div className="text-xs font-semibold text-th-text-main truncate">
                                       {ssh.label || `SSH Session #${idx + 1}`}
                                     </div>
-                                    <div className="text-[11px] text-[#8b949e] font-mono truncate">
+                                    <div className="text-[11px] text-th-text-muted font-mono truncate">
                                       {ssh.command}
                                     </div>
                                   </div>
@@ -1436,9 +1982,9 @@ export default function App() {
                           }
                           disabled={isAnyBusy}
                           title={`Launch SSH: ${newSshCommand.trim()}`}
-                          className="h-8 whitespace-nowrap shrink-0 flex items-center gap-1.5 px-3 rounded-md bg-[#21262d] hover:bg-[#30363d] border border-[#30363d] text-[#e6edf3] text-xs font-medium transition cursor-pointer"
+                          className="h-8 whitespace-nowrap shrink-0 flex items-center gap-1.5 px-3 rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-th-text-main text-xs font-medium transition cursor-pointer"
                         >
-                          <KeyRound className="w-3.5 h-3.5 shrink-0 text-[#3fb950]" />
+                          <KeyRound className="w-3.5 h-3.5 shrink-0 text-th-highlight" />
                           <span>SSH Access</span>
                         </button>
                       )}
@@ -1449,8 +1995,8 @@ export default function App() {
               {/* Responsive Two-Column Layout for Startup Steps & Chrome Profile */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
                 {/* Card 1: What happens when you click "Activate" */}
-                <div className="bg-[#161b22] border border-[#30363d] rounded-lg p-4 sm:p-5 space-y-4">
-                  <h2 className="text-sm font-semibold text-white border-b border-[#30363d] pb-2">
+                <div className="bg-th-bg-panel border border-th-border rounded-lg p-4 sm:p-5 space-y-4">
+                  <h2 className="text-sm font-semibold text-white border-b border-th-border pb-2">
                     1. Startup Steps (When Activating Project)
                   </h2>
 
@@ -1464,13 +2010,13 @@ export default function App() {
                             stopOthersOnSwitch: e.target.checked,
                           })
                         }
-                        className="mt-0.5 w-4 h-4 accent-[#238636]"
+                        className="mt-0.5 w-4 h-4 accent-th-accent"
                       />
                       <div>
-                        <div className="font-medium text-[#e6edf3]">
+                        <div className="font-medium text-th-text-main">
                           Stop other running Docker projects first
                         </div>
-                        <div className="text-[#8b949e]">
+                        <div className="text-th-text-muted">
                           Frees ports 80, 3306, 8080, 8081 before starting this project
                         </div>
                       </div>
@@ -1486,13 +2032,13 @@ export default function App() {
                               startDockerOnSwitch: e.target.checked,
                             })
                           }
-                          className="mt-0.5 w-4 h-4 accent-[#238636]"
+                          className="mt-0.5 w-4 h-4 accent-th-accent"
                         />
                         <div>
-                          <div className="font-medium text-[#e6edf3]">
+                          <div className="font-medium text-th-text-main">
                             Start Docker Compose containers
                           </div>
-                          <div className="text-[#8b949e]">
+                          <div className="text-th-text-muted">
                             Runs <code>docker compose up -d</code>
                           </div>
                         </div>
@@ -1508,10 +2054,10 @@ export default function App() {
                             openPhpStormOnSwitch: e.target.checked,
                           })
                         }
-                        className="mt-0.5 w-4 h-4 accent-[#238636]"
+                        className="mt-0.5 w-4 h-4 accent-th-accent"
                       />
                       <div>
-                        <div className="font-medium text-[#e6edf3]">
+                        <div className="font-medium text-th-text-main">
                           Open project in PhpStorm (skipped if already open)
                         </div>
                       </div>
@@ -1526,10 +2072,10 @@ export default function App() {
                             openChromeOnSwitch: e.target.checked,
                           })
                         }
-                        className="mt-0.5 w-4 h-4 accent-[#238636]"
+                        className="mt-0.5 w-4 h-4 accent-th-accent"
                       />
                       <div>
-                        <div className="font-medium text-[#e6edf3]">
+                        <div className="font-medium text-th-text-main">
                           Open Google Chrome with selected profile & URLs
                         </div>
                       </div>
@@ -1538,15 +2084,15 @@ export default function App() {
                 </div>
 
                 {/* Card 2: Chrome Profile & URLs */}
-                <div className="bg-[#161b22] border border-[#30363d] rounded-lg p-4 sm:p-5 space-y-4">
-                  <div className="flex items-center justify-between border-b border-[#30363d] pb-2">
+                <div className="bg-th-bg-panel border border-th-border rounded-lg p-4 sm:p-5 space-y-4">
+                  <div className="flex items-center justify-between border-b border-th-border pb-2">
                     <h2 className="text-sm font-semibold text-white">
                       2. Chrome Profile & Project URLs
                     </h2>
                     <button
                       onClick={() => handleOpenChrome(selectedProject)}
                       disabled={isAnyBusy}
-                      className="text-xs text-[#3fb950] hover:underline flex items-center gap-1 cursor-pointer"
+                      className="text-xs text-th-highlight hover:underline flex items-center gap-1 cursor-pointer"
                     >
                       <ExternalLink className="w-3 h-3" />
                       <span>Open All in Chrome</span>
@@ -1554,7 +2100,7 @@ export default function App() {
                   </div>
 
                   <div>
-                    <label className="block text-xs text-[#8b949e] mb-1">
+                    <label className="block text-xs text-th-text-muted mb-1">
                       Google Chrome Profile
                     </label>
                     <CustomSelect
@@ -1572,7 +2118,7 @@ export default function App() {
                   </div>
 
                   <div className="space-y-2">
-                    <label className="block text-xs text-[#8b949e]">
+                    <label className="block text-xs text-th-text-muted">
                       URLs to open
                     </label>
                     {(selectedProject.config.urls || []).map((u, i) => (
@@ -1585,13 +2131,13 @@ export default function App() {
                             next[i] = e.target.value;
                             updateProjectConfig(selectedProject.name, { urls: next });
                           }}
-                          className={`flex-1 min-w-0 font-mono !text-[#3fb950] ${INPUT_BASE}`}
+                          className={`flex-1 min-w-0 font-mono !text-th-highlight ${INPUT_BASE}`}
                         />
                         <button
                           onClick={() => handleOpenChrome(selectedProject, u)}
                           disabled={isAnyBusy}
                           title="Open this URL in Chrome"
-                          className="h-8 px-2.5 rounded bg-[#21262d] hover:bg-[#30363d] border border-[#30363d] text-xs text-[#e6edf3] shrink-0 cursor-pointer"
+                          className="h-8 px-2.5 rounded bg-th-bg-card hover:bg-th-border border border-th-border text-xs text-th-text-main shrink-0 cursor-pointer"
                         >
                           Open
                         </button>
@@ -1603,7 +2149,7 @@ export default function App() {
                             updateProjectConfig(selectedProject.name, { urls: next });
                           }}
                           disabled={isAnyBusy}
-                          className="p-1.5 text-[#8b949e] hover:text-[#da3633] shrink-0 cursor-pointer"
+                          className="p-1.5 text-th-text-muted hover:text-th-danger-border shrink-0 cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -1640,8 +2186,8 @@ export default function App() {
 
               {/* Card 3: Docker Containers & WP-CLI / One-off Container Runner */}
               {selectedProject.hasDockerCompose && (
-                <div className="bg-[#161b22] border border-[#30363d] rounded-lg p-4 sm:p-5 space-y-3">
-                  <h2 className="text-sm font-semibold text-white border-b border-[#30363d] pb-2">
+                <div className="bg-th-bg-panel border border-th-border rounded-lg p-4 sm:p-5 space-y-3">
+                  <h2 className="text-sm font-semibold text-white border-b border-th-border pb-2">
                     3. Docker Containers ({selectedProject.composeFile})
                   </h2>
 
@@ -1663,7 +2209,7 @@ export default function App() {
                       return (
                         <div
                           key={svc}
-                          className="flex flex-col justify-between gap-2.5 p-3 rounded-md bg-[#090d11] border border-[#30363d]"
+                          className="flex flex-col justify-between gap-2.5 p-3 rounded-md bg-th-bg-input border border-th-border"
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="min-w-0">
@@ -1671,16 +2217,16 @@ export default function App() {
                                 <span
                                   className={`w-2 h-2 rounded-full ${
                                     runningContainer
-                                      ? "bg-[#3fb950]"
+                                      ? "bg-th-highlight"
                                       : isWpCli
                                       ? "bg-[#e3b341]"
                                       : "bg-[#484f58]"
                                   }`}
                                 />
-                                <span className="text-xs font-semibold text-[#e6edf3]">
+                                <span className="text-xs font-semibold text-th-text-main">
                                   {svc}
                                 </span>
-                                <span className="text-[11px] text-[#8b949e]">
+                                <span className="text-[11px] text-th-text-muted">
                                   {runningContainer
                                     ? runningContainer.status
                                     : isWpCli
@@ -1689,7 +2235,7 @@ export default function App() {
                                 </span>
                               </div>
                               {runningContainer?.ports && (
-                                <div className="text-[11px] text-[#8b949e] font-mono mt-1 truncate">
+                                <div className="text-[11px] text-th-text-muted font-mono mt-1 truncate">
                                   {runningContainer.ports}
                                 </div>
                               )}
@@ -1702,7 +2248,7 @@ export default function App() {
                                 }
                                 disabled={isAnyBusy}
                                 title={`Open interactive bash/sh terminal inside running ${svc} container`}
-                                className="h-8 px-2.5 rounded bg-[#21262d] hover:bg-[#30363d] border border-[#30363d] text-xs text-[#e6edf3] flex items-center gap-1.5 shrink-0 cursor-pointer"
+                                className="h-8 px-2.5 rounded bg-th-bg-card hover:bg-th-border border border-th-border text-xs text-th-text-main flex items-center gap-1.5 shrink-0 cursor-pointer"
                               >
                                 <Terminal className="w-3.5 h-3.5" />
                                 <span>Container Shell</span>
@@ -1711,9 +2257,9 @@ export default function App() {
                           </div>
 
                           {(!runningContainer || isWpCli) && (
-                            <div className="flex items-center gap-2 pt-1 border-t border-[#21262d]">
+                            <div className="flex items-center gap-2 pt-1 border-t border-th-bg-card">
                               {isWpCli && (
-                                <span className="text-xs font-mono text-[#3fb950] shrink-0">
+                                <span className="text-xs font-mono text-th-highlight shrink-0">
                                   wp
                                 </span>
                               )}
@@ -1777,13 +2323,13 @@ export default function App() {
               )}
 
               {/* Card 4: NPM / Build / Custom Commands with Working Directory support */}
-              <div className="bg-[#161b22] border border-[#30363d] rounded-lg p-4 sm:p-5 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#30363d] pb-2">
+              <div className="bg-th-bg-panel border border-th-border rounded-lg p-4 sm:p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-th-border pb-2">
                   <h2 className="text-sm font-semibold text-white">
                     4. Container & Host Tasks (e.g. npm run dev / build)
                   </h2>
                   {selectedProject.packageJsonLocations.length > 0 && (
-                    <span className="text-xs text-[#3fb950]">
+                    <span className="text-xs text-th-highlight">
                       Detected package.json in:{" "}
                       {selectedProject.packageJsonLocations
                         .map((l) => (l.relDir === "." ? ". (root)" : l.relDir))
@@ -1795,7 +2341,7 @@ export default function App() {
                 {/* Existing Commands List */}
                 <div className="space-y-2.5">
                   {(selectedProject.config.commands || []).length === 0 && (
-                    <div className="text-xs text-[#8b949e]">
+                    <div className="text-xs text-th-text-muted">
                       No commands configured yet. Add one below.
                     </div>
                   )}
@@ -1807,19 +2353,19 @@ export default function App() {
                     return (
                       <div
                         key={cmd.id}
-                        className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-md bg-[#090d11] border border-[#30363d]"
+                        className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-md bg-th-bg-input border border-th-border"
                       >
                         <div className="min-w-0 space-y-1 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-xs font-semibold text-[#e6edf3]">
+                            <span className="text-xs font-semibold text-th-text-main">
                               {cmd.label}
                             </span>
-                            <span className="text-[11px] px-2 py-0.5 rounded bg-[#21262d] text-[#8b949e] border border-[#30363d]">
+                            <span className="text-[11px] px-2 py-0.5 rounded bg-th-bg-card text-th-text-muted border border-th-border">
                               {cmd.target === "container"
                                 ? `Container: ${cmd.service}`
                                 : "Host"}
                             </span>
-                            <span className="text-[11px] px-2 py-0.5 rounded bg-[#238636]/20 text-[#3fb950] border border-[#238636] font-mono flex items-center gap-1">
+                            <span className="text-[11px] px-2 py-0.5 rounded bg-th-accent/20 text-th-highlight border border-th-accent font-mono flex items-center gap-1">
                               <FolderOpen className="w-3 h-3" />
                               {dirDisplay}
                             </span>
@@ -1828,7 +2374,7 @@ export default function App() {
                           {/* Editable Working Dir & Command inline */}
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
                             <div className="flex items-center gap-1.5">
-                              <span className="text-[11px] text-[#8b949e] shrink-0">
+                              <span className="text-[11px] text-th-text-muted shrink-0">
                                 Folder:
                               </span>
                               <input
@@ -1851,7 +2397,7 @@ export default function App() {
                               />
                             </div>
                             <div className="flex items-center gap-1.5">
-                              <span className="text-[11px] text-[#8b949e] shrink-0">
+                              <span className="text-[11px] text-th-text-muted shrink-0">
                                 Cmd:
                               </span>
                               <input
@@ -1876,7 +2422,7 @@ export default function App() {
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                          <label className="flex items-center gap-1.5 text-xs text-[#8b949e] cursor-pointer whitespace-nowrap">
+                          <label className="flex items-center gap-1.5 text-xs text-th-text-muted cursor-pointer whitespace-nowrap">
                             <input
                               type="checkbox"
                               checked={Boolean(cmd.autoRunOnSwitch)}
@@ -1892,7 +2438,7 @@ export default function App() {
                                   commands: next,
                                 });
                               }}
-                              className="accent-[#238636]"
+                              className="accent-th-accent"
                             />
                             <span>Run on Activate</span>
                           </label>
@@ -1918,7 +2464,7 @@ export default function App() {
                               });
                             }}
                             disabled={isAnyBusy}
-                            className="p-1.5 text-[#8b949e] hover:text-[#da3633] cursor-pointer"
+                            className="p-1.5 text-th-text-muted hover:text-th-danger-border cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -1929,15 +2475,15 @@ export default function App() {
                 </div>
 
                 {/* Add New Task Form with Working Directory Picker & Uniform Height CustomSelect */}
-                <div className="pt-3 border-t border-[#30363d] space-y-3">
+                <div className="pt-3 border-t border-th-border space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-[#e6edf3]">
+                    <span className="text-xs font-semibold text-th-text-main">
                       Add New Task
                     </span>
 
                     {selectedProject.packageJsonLocations.length > 0 && (
                       <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                        <span className="text-[#8b949e]">Quick select folder:</span>
+                        <span className="text-th-text-muted">Quick select folder:</span>
                         {selectedProject.packageJsonLocations.map((loc) => (
                           <button
                             key={loc.relDir}
@@ -1947,7 +2493,7 @@ export default function App() {
                             className={`px-2 py-0.5 rounded font-mono transition cursor-pointer ${
                               newCmdWorkingDir === loc.relDir
                                 ? BTN_GREEN
-                                : "bg-[#21262d] border border-[#30363d] text-[#8b949e] hover:text-[#e6edf3]"
+                                : "bg-th-bg-card border border-th-border text-th-text-muted hover:text-th-text-main"
                             }`}
                           >
                             {loc.relDir === "." ? ". (root)" : loc.relDir}
@@ -1959,7 +2505,7 @@ export default function App() {
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 items-end">
                     <div className="lg:col-span-3">
-                      <label className="block text-[11px] text-[#8b949e] mb-1">
+                      <label className="block text-[11px] text-th-text-muted mb-1">
                         Task Label
                       </label>
                       <input
@@ -1972,7 +2518,7 @@ export default function App() {
                     </div>
 
                     <div className="lg:col-span-3">
-                      <label className="block text-[11px] text-[#8b949e] mb-1">
+                      <label className="block text-[11px] text-th-text-muted mb-1">
                         Environment
                       </label>
                       <div className="flex gap-1.5">
@@ -2005,7 +2551,7 @@ export default function App() {
                     </div>
 
                     <div className="lg:col-span-3">
-                      <label className="block text-[11px] text-[#8b949e] mb-1">
+                      <label className="block text-[11px] text-th-text-muted mb-1">
                         Working Directory (relative to project)
                       </label>
                       <input
@@ -2013,12 +2559,12 @@ export default function App() {
                         value={newCmdWorkingDir}
                         onChange={(e) => setNewCmdWorkingDir(e.target.value)}
                         placeholder=". or wp-content/themes/my-theme"
-                        className={`w-full font-mono !text-[#3fb950] ${INPUT_BASE}`}
+                        className={`w-full font-mono !text-th-highlight ${INPUT_BASE}`}
                       />
                     </div>
 
                     <div className="lg:col-span-3">
-                      <label className="block text-[11px] text-[#8b949e] mb-1">
+                      <label className="block text-[11px] text-th-text-muted mb-1">
                         Command
                       </label>
                       <div className="flex items-center gap-2">
@@ -2068,15 +2614,15 @@ export default function App() {
               </div>
 
               {/* Card 5: SSH Sessions (Command & Optional Password) */}
-              <div className="bg-[#161b22] border border-[#30363d] rounded-lg p-4 sm:p-5 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#30363d] pb-2">
+              <div className="bg-th-bg-panel border border-th-border rounded-lg p-4 sm:p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-th-border pb-2">
                   <div className="flex items-center gap-2">
-                    <KeyRound className="w-4 h-4 text-[#3fb950]" />
+                    <KeyRound className="w-4 h-4 text-th-highlight" />
                     <h2 className="text-sm font-semibold text-white">
                       5. SSH Sessions
                     </h2>
                   </div>
-                  <span className="text-xs text-[#8b949e]">
+                  <span className="text-xs text-th-text-muted">
                     Opens an interactive terminal and auto-fills password if provided
                   </span>
                 </div>
@@ -2084,7 +2630,7 @@ export default function App() {
                 {/* Saved SSH Sessions List */}
                 <div className="space-y-2.5">
                   {(selectedProject.config.sshSessions || []).length === 0 && (
-                    <div className="text-xs text-[#8b949e]">
+                    <div className="text-xs text-th-text-muted">
                       No saved SSH sessions for this project yet. Add one below.
                     </div>
                   )}
@@ -2095,12 +2641,12 @@ export default function App() {
                     return (
                       <div
                         key={ssh.id}
-                        className="p-3 rounded-md bg-[#090d11] border border-[#30363d] space-y-2"
+                        className="p-3 rounded-md bg-th-bg-input border border-th-border space-y-2"
                       >
                         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                           <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 flex-1 min-w-0">
                             <div className="sm:col-span-3">
-                              <label className="block text-[10px] text-[#8b949e] mb-0.5">
+                              <label className="block text-[10px] text-th-text-muted mb-0.5">
                                 Label (Optional)
                               </label>
                               <input
@@ -2121,7 +2667,7 @@ export default function App() {
                             </div>
 
                             <div className="sm:col-span-5">
-                              <label className="block text-[10px] text-[#8b949e] mb-0.5">
+                              <label className="block text-[10px] text-th-text-muted mb-0.5">
                                 SSH Command
                               </label>
                               <input
@@ -2137,12 +2683,12 @@ export default function App() {
                                   });
                                 }}
                                 placeholder="ssh user@server.com -p 22"
-                                className={`w-full font-mono !text-[#3fb950] ${INPUT_BASE}`}
+                                className={`w-full font-mono !text-th-highlight ${INPUT_BASE}`}
                               />
                             </div>
 
                             <div className="sm:col-span-4">
-                              <label className="block text-[10px] text-[#8b949e] mb-0.5">
+                              <label className="block text-[10px] text-th-text-muted mb-0.5">
                                 Password (Optional — can be empty)
                               </label>
                               <div className="relative flex items-center">
@@ -2170,7 +2716,7 @@ export default function App() {
                                     }))
                                   }
                                   title={isPassVisible ? "Hide password" : "Show password"}
-                                  className="absolute right-2 text-[#8b949e] hover:text-[#e6edf3] cursor-pointer"
+                                  className="absolute right-2 text-th-text-muted hover:text-th-text-main cursor-pointer"
                                 >
                                   {isPassVisible ? (
                                     <EyeOff className="w-3.5 h-3.5" />
@@ -2189,10 +2735,10 @@ export default function App() {
                               onClick={() =>
                                 handleTestSsh(ssh.id, selectedProject.name, ssh)
                               }
-                              className="h-8 px-3 rounded-md bg-[#21262d] hover:bg-[#30363d] border border-[#30363d] text-[#e6edf3] text-xs font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                              className="h-8 px-3 rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-th-text-main text-xs font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
                             >
                               <RefreshCw
-                                className={`w-3.5 h-3.5 text-[#3fb950] ${
+                                className={`w-3.5 h-3.5 text-th-highlight ${
                                   testState?.testing ? "animate-spin" : ""
                                 }`}
                               />
@@ -2223,7 +2769,7 @@ export default function App() {
                                 });
                               }}
                               title="Delete SSH session"
-                              className="p-1.5 text-[#8b949e] hover:text-[#da3633] cursor-pointer"
+                              className="p-1.5 text-th-text-muted hover:text-th-danger-border cursor-pointer"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -2234,8 +2780,8 @@ export default function App() {
                           <div
                             className={`text-xs font-mono px-2.5 py-1.5 rounded border ${
                               testState.ok
-                                ? "bg-[#238636]/15 border-[#238636] text-[#3fb950]"
-                                : "bg-[#da3633]/15 border-[#da3633] text-[#f85149]"
+                                ? "bg-th-accent/15 border-th-accent text-th-highlight"
+                                : "bg-th-danger-border/15 border-th-danger-border text-th-danger"
                             }`}
                           >
                             {testState.ok ? "✓ " : "✗ "}
@@ -2248,15 +2794,15 @@ export default function App() {
                 </div>
 
                 {/* Add / Test New SSH Session */}
-                <div className="pt-3 border-t border-[#30363d] space-y-2.5">
-                  <span className="block text-xs font-semibold text-[#e6edf3]">
+                <div className="pt-3 border-t border-th-border space-y-2.5">
+                  <span className="block text-xs font-semibold text-th-text-main">
                     Add SSH Session
                   </span>
 
                   <div className="flex flex-col lg:flex-row lg:items-end gap-2.5">
                     <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 flex-1 min-w-0">
                       <div className="sm:col-span-3">
-                        <label className="block text-[11px] text-[#8b949e] mb-1">
+                        <label className="block text-[11px] text-th-text-muted mb-1">
                           Label (Optional)
                         </label>
                         <input
@@ -2269,7 +2815,7 @@ export default function App() {
                       </div>
 
                       <div className="sm:col-span-5">
-                        <label className="block text-[11px] text-[#8b949e] mb-1">
+                        <label className="block text-[11px] text-th-text-muted mb-1">
                           SSH Command
                         </label>
                         <input
@@ -2286,12 +2832,12 @@ export default function App() {
                             }
                           }}
                           placeholder="ssh user@example.com -p 22"
-                          className={`w-full font-mono !text-[#3fb950] ${INPUT_BASE}`}
+                          className={`w-full font-mono !text-th-highlight ${INPUT_BASE}`}
                         />
                       </div>
 
                       <div className="sm:col-span-4">
-                        <label className="block text-[11px] text-[#8b949e] mb-1">
+                        <label className="block text-[11px] text-th-text-muted mb-1">
                           Password (Optional — can be empty)
                         </label>
                         <div className="relative flex items-center">
@@ -2315,7 +2861,7 @@ export default function App() {
                             type="button"
                             onClick={() => setShowNewSshPass(!showNewSshPass)}
                             title={showNewSshPass ? "Hide password" : "Show password"}
-                            className="absolute right-2 text-[#8b949e] hover:text-[#e6edf3] cursor-pointer"
+                            className="absolute right-2 text-th-text-muted hover:text-th-text-main cursor-pointer"
                           >
                             {showNewSshPass ? (
                               <EyeOff className="w-3.5 h-3.5" />
@@ -2339,10 +2885,10 @@ export default function App() {
                           })
                         }
                         title="Test if this SSH command and password can connect"
-                        className="h-8 px-3 rounded-md bg-[#21262d] hover:bg-[#30363d] border border-[#30363d] text-[#e6edf3] text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                        className="h-8 px-3 rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-th-text-main text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                       >
                         <RefreshCw
-                          className={`w-3.5 h-3.5 text-[#3fb950] ${
+                          className={`w-3.5 h-3.5 text-th-highlight ${
                             sshTestStatus["new"]?.testing ? "animate-spin" : ""
                           }`}
                         />
@@ -2390,8 +2936,8 @@ export default function App() {
                     <div
                       className={`text-xs font-mono px-2.5 py-1.5 rounded border ${
                         sshTestStatus["new"].ok
-                          ? "bg-[#238636]/15 border-[#238636] text-[#3fb950]"
-                          : "bg-[#da3633]/15 border-[#da3633] text-[#f85149]"
+                          ? "bg-th-accent/15 border-th-accent text-th-highlight"
+                          : "bg-th-danger-border/15 border-th-danger-border text-th-danger"
                       }`}
                     >
                       {sshTestStatus["new"].ok ? "✓ " : "✗ "}
@@ -2406,20 +2952,20 @@ export default function App() {
 
         {/* COLLAPSIBLE BOTTOM TASK OUTPUT DRAWER */}
         {showLogsDrawer && (
-          <div className="h-56 bg-[#090d11] border-t border-[#30363d] flex flex-col shrink-0">
-            <div className="px-4 py-1.5 bg-[#161b22] border-b border-[#30363d] flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="h-56 bg-th-bg-input border-t border-th-border flex flex-col shrink-0">
+            <div className="px-4 py-1.5 bg-th-bg-panel border-b border-th-border flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="font-semibold text-[#e6edf3]">
+                <span className="font-semibold text-th-text-main">
                   Task & Docker Output Log
                 </span>
                 {processes.map((proc) => (
                   <span
                     key={proc.id}
-                    className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#21262d] border border-[#30363d] text-[11px]"
+                    className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-th-bg-card border border-th-border text-[11px]"
                   >
                     <span
                       className={`w-1.5 h-1.5 rounded-full ${
-                        proc.running ? "bg-[#3fb950]" : "bg-[#484f58]"
+                        proc.running ? "bg-th-highlight" : "bg-[#484f58]"
                       }`}
                     />
                     <span>
@@ -2432,7 +2978,7 @@ export default function App() {
                     {proc.running && (
                       <button
                         onClick={() => handleKillProcess(proc.id)}
-                        className="text-[#f85149] hover:underline ml-1 cursor-pointer"
+                        className="text-th-danger hover:underline ml-1 cursor-pointer"
                       >
                         Stop
                       </button>
@@ -2446,13 +2992,13 @@ export default function App() {
                     await fetch(`${API_BASE}/api/logs/clear`, { method: "POST" });
                     setLogs([]);
                   }}
-                  className="text-[#8b949e] hover:text-white cursor-pointer"
+                  className="text-th-text-muted hover:text-white cursor-pointer"
                 >
                   Clear
                 </button>
                 <button
                   onClick={() => setShowLogsDrawer(false)}
-                  className="text-[#8b949e] hover:text-white cursor-pointer"
+                  className="text-th-text-muted hover:text-white cursor-pointer"
                 >
                   Hide
                 </button>
@@ -2470,14 +3016,14 @@ export default function App() {
                 logs.map((entry) => (
                   <div key={entry.id} className="flex items-start gap-2">
                     <span className="text-[#484f58] shrink-0">{entry.timestamp}</span>
-                    <span className="text-[#3fb950] shrink-0">[{entry.project}]</span>
+                    <span className="text-th-highlight shrink-0">[{entry.project}]</span>
                     <span
                       className={
                         entry.stream === "stderr"
-                          ? "text-[#f85149] break-all"
+                          ? "text-th-danger break-all"
                           : entry.stream === "system"
-                          ? "text-[#3fb950] break-all"
-                          : "text-[#e6edf3] break-all"
+                          ? "text-th-highlight break-all"
+                          : "text-th-text-main break-all"
                       }
                     >
                       {entry.line}

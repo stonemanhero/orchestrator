@@ -3,21 +3,43 @@
 @theme {
   --font-sans: "Ubuntu", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --font-mono: "Ubuntu Mono", "Ubuntu Sans Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  --color-th-highlight: var(--c-highlight);
+  --color-th-accent: var(--c-accent);
+  --color-th-bg-app: var(--c-bg-app);
+  --color-th-bg-panel: var(--c-bg-panel);
+  --color-th-bg-card: var(--c-bg-card);
+  --color-th-bg-input: var(--c-bg-input);
+  --color-th-border: var(--c-border);
+  --color-th-text-main: var(--c-text-main);
+  --color-th-text-muted: var(--c-text-muted);
+  --color-th-danger: var(--c-danger);
+  --color-th-danger-border: var(--c-danger-border);
 }
 
 :root {
   color-scheme: dark;
-  --bg-app: #0d1117;
-  --bg-panel: #161b22;
-  --bg-card: #1c2128;
-  --bg-input: #090d11;
-  --border-subtle: #30363d;
-  --text-main: #e6edf3;
-  --text-muted: #8b949e;
-  --accent: #238636;
-  --accent-hover: #2ea043;
-  --success: #3fb950;
-  --danger: #da3633;
+  --c-highlight: #3fb950;
+  --c-accent: #238636;
+  --c-bg-app: #0d1117;
+  --c-bg-panel: #161b22;
+  --c-bg-card: #21262d;
+  --c-bg-input: #090d11;
+  --c-border: #30363d;
+  --c-text-main: #e6edf3;
+  --c-text-muted: #8b949e;
+  --c-danger: #f85149;
+  --c-danger-border: #da3633;
+
+  --bg-app: var(--c-bg-app);
+  --bg-panel: var(--c-bg-panel);
+  --bg-card: var(--c-bg-card);
+  --bg-input: var(--c-bg-input);
+  --border-subtle: var(--c-border);
+  --text-main: var(--c-text-main);
+  --text-muted: var(--c-text-muted);
+  --accent: var(--c-accent);
+  --success: var(--c-highlight);
+  --danger: var(--c-danger-border);
 }
 
 * {
@@ -31,8 +53,8 @@ body,
   width: 100%;
   margin: 0;
   padding: 0;
-  background-color: var(--bg-app);
-  color: var(--text-main);
+  background-color: var(--c-bg-app);
+  color: var(--c-text-main);
   font-family: "Ubuntu", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   overflow: hidden;
   -webkit-font-smoothing: antialiased;
@@ -43,14 +65,18 @@ input,
 select,
 textarea,
 option {
-  background-color: var(--bg-input);
-  color: var(--text-main);
-  border-color: var(--border-subtle);
+  background-color: var(--c-bg-input);
+  color: var(--c-text-main);
+  border-color: var(--c-border);
+}
+
+input[type="checkbox"] {
+  accent-color: var(--c-highlight);
 }
 
 select option {
-  background-color: #161b22;
-  color: #e6edf3;
+  background-color: var(--c-bg-panel);
+  color: var(--c-text-main);
 }
 
 button:disabled {
@@ -65,14 +91,14 @@ button:disabled {
 }
 
 ::-webkit-scrollbar-track {
-  background: #0d1117;
+  background: var(--c-bg-app);
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #30363d;
+  background: var(--c-border);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #484f58;
+  background: var(--c-text-muted);
 }

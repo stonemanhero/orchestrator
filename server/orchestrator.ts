@@ -28,8 +28,23 @@ export const PHPSTORM_BIN = path.join(
   "phpstorm"
 );
 
+export interface ThemeColors {
+  highlight?: string;
+  accent?: string;
+  bgApp?: string;
+  bgPanel?: string;
+  bgCard?: string;
+  bgInput?: string;
+  border?: string;
+  textMain?: string;
+  textMuted?: string;
+  danger?: string;
+  dangerBorder?: string;
+}
+
 export interface AppSettings {
   projectsRoot: string;
+  theme?: ThemeColors;
 }
 
 export interface CustomCommand {
@@ -158,9 +173,13 @@ export function loadSettings(): AppSettings {
   try {
     if (fs.existsSync(SETTINGS_PATH)) {
       const parsed = JSON.parse(fs.readFileSync(SETTINGS_PATH, "utf-8"));
-      if (parsed.projectsRoot && typeof parsed.projectsRoot === "string") {
-        return { projectsRoot: parsed.projectsRoot };
-      }
+      return {
+        projectsRoot:
+          parsed.projectsRoot && typeof parsed.projectsRoot === "string"
+            ? parsed.projectsRoot
+            : DEFAULT_PROJECTS_ROOT,
+        theme: parsed.theme && typeof parsed.theme === "object" ? parsed.theme : undefined,
+      };
     }
   } catch (e) {
     console.error("Failed to load settings:", e);
@@ -172,7 +191,8 @@ export function saveSettings(patch: Partial<AppSettings>): AppSettings {
   const current = loadSettings();
   const next: AppSettings = {
     ...current,
-    ...patch,
+    ...(patch.projectsRoot !== undefined ? { projectsRoot: patch.projectsRoot } : {}),
+    ...(patch.theme !== undefined ? { theme: patch.theme } : {}),
   };
   if (next.projectsRoot.startsWith("~")) {
     next.projectsRoot = path.join(os.homedir(), next.projectsRoot.slice(1));
@@ -1534,9 +1554,13 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
 
     if (req.method === "POST" && url === "/api/settings") {
       const body = await readBody();
-      const settings = saveSettings({ projectsRoot: body.projectsRoot });
-      const projects = await scanProjects(true);
-      return sendJson(200, { settings, projects });
+      const settings = saveSettings({
+        ...(body.projectsRoot !== undefined ? { projectsRoot: body.projectsRoot } : {}),
+        ...(body.theme !== undefined ? { theme: body.theme } : {}),
+      });
+      const projects =
+        body.projectsRoot !== undefined ? await scanProjects(true) : undefined;
+      return sendJson(200, { settings, ...(projects ? { projects } : {}) });
     }
 
     if (req.method === "GET" && url === "/api/logs") {
@@ -1636,6 +1660,11 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       if (entry) {
         entry.kill();
       }
+      return sendJson(200, { ok: true });
+    }
+
+    if (req.method === "POST" && url === "/api/window/close") {
+      spawn("pkill", ["-f", "target/release/orchestrator"], { stdio: "ignore" });
       return sendJson(200, { ok: true });
     }
 
