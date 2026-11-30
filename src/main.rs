@@ -8,8 +8,9 @@ mod servers;
 mod state;
 mod ui;
 
-use gtk::gio::ApplicationFlags;
-use gtk::prelude::*;
+use gtk4::gio::ApplicationFlags;
+use gtk4::prelude::*;
+use libadwaita as adw;
 use std::time::Instant;
 
 fn main() {
@@ -23,7 +24,7 @@ fn main() {
         let elapsed = start.elapsed();
 
         println!(
-            "Orchestrator Pure Rust — Scan completed in {:.1}ms",
+            "Orchestrator Pure Rust (GTK4/libadwaita) — Scan completed in {:.1}ms",
             elapsed.as_secs_f64() * 1000.0
         );
         println!("Projects Root: {}", settings.projects_root);
@@ -44,10 +45,10 @@ fn main() {
         return;
     }
 
-    let app = gtk::Application::new(
-        Some("com.stone.orchestrator"),
-        ApplicationFlags::FLAGS_NONE,
-    );
+    let app = adw::Application::builder()
+        .application_id("com.stone.orchestrator")
+        .flags(ApplicationFlags::FLAGS_NONE)
+        .build();
 
     app.connect_activate(|app| {
         ui::styles::install_css();

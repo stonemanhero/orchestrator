@@ -16,15 +16,24 @@ use crate::models::{
 };
 use crate::scanner::scan_projects;
 use crate::state::SharedState;
-use gtk::gdk;
-use gtk::glib;
-use gtk::prelude::*;
+use gtk4::gdk;
+use gtk4::glib;
+use gtk4::pango;
+use gtk4::prelude::*;
+use libadwaita as adw;
+use libadwaita::prelude::*;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
+
+fn clear_box(bx: &gtk4::Box) {
+    while let Some(child) = bx.first_child() {
+        bx.remove(&child);
+    }
+}
 
 pub enum UiEvent {
     ScanComplete {
@@ -72,37 +81,35 @@ struct UiState {
     ssh_tests: HashMap<String, SshTestState>,
     show_logs: bool,
     last_logs_version: u64,
-    status_message: Option<String>,
 }
 
 struct UiWidgets {
-    header_bar: gtk::HeaderBar,
-    back_btn: gtk::Button,
-    folder_btn: gtk::Button,
-    folder_lbl: gtk::Label,
-    active_box: gtk::Box,
-    active_lbl: gtk::Label,
-    stop_all_btn: gtk::Button,
-    log_toggle_btn: gtk::ToggleButton,
-    log_toggle_lbl: gtk::Label,
-    refresh_btn: gtk::Button,
-    refresh_icon_box: gtk::Box,
-    toolbar_box: gtk::Box,
-    filter_fav_btn: gtk::Button,
-    filter_all_btn: gtk::Button,
-    filter_run_btn: gtk::Button,
-    filter_dock_btn: gtk::Button,
-    status_bar: gtk::Box,
-    status_lbl: gtk::Label,
-    content_box: gtk::Box,
-    log_drawer: gtk::Box,
-    log_procs_box: gtk::Box,
-    log_text_view: gtk::TextView,
-    log_scroll: gtk::ScrolledWindow,
+    window_title: adw::WindowTitle,
+    toast_overlay: adw::ToastOverlay,
+    back_btn: gtk4::Button,
+    folder_btn: gtk4::Button,
+    folder_lbl: gtk4::Label,
+    active_box: gtk4::Box,
+    active_lbl: gtk4::Label,
+    stop_all_btn: gtk4::Button,
+    log_toggle_btn: gtk4::ToggleButton,
+    log_toggle_lbl: gtk4::Label,
+    refresh_btn: gtk4::Button,
+    refresh_icon_box: gtk4::Box,
+    toolbar_box: gtk4::Box,
+    filter_fav_btn: gtk4::Button,
+    filter_all_btn: gtk4::Button,
+    filter_run_btn: gtk4::Button,
+    filter_dock_btn: gtk4::Button,
+    content_box: gtk4::Box,
+    log_revealer: gtk4::Revealer,
+    log_procs_box: gtk4::Box,
+    log_text_view: gtk4::TextView,
+    log_scroll: gtk4::ScrolledWindow,
 }
 
 pub struct AppController {
-    window: gtk::ApplicationWindow,
+    window: adw::ApplicationWindow,
     shared: SharedState,
     tx: mpsc::Sender<UiEvent>,
     state: RefCell<UiState>,
@@ -110,22 +117,13 @@ pub struct AppController {
 }
 
 impl AppController {
-    pub fn build(app: &gtk::Application) -> Rc<Self> {
-        let window = gtk::ApplicationWindow::new(app);
-        window.set_title("Orchestrator");
-        window.set_default_size(1200, 780);
-        window.set_position(gtk::WindowPosition::Center);
-
-        if let Ok(pix) = gtk::gdk_pixbuf::Pixbuf::from_file("assets/icon.png") {
-            window.set_icon(Some(&pix));
-        } else if let Ok(exe) = std::env::current_exe() {
-            if let Some(root) = exe.parent().and_then(|p| p.parent()).and_then(|p| p.parent()) {
-                let candidate = root.join("assets/icon.png");
-                if let Ok(pix) = gtk::gdk_pixbuf::Pixbuf::from_file(candidate) {
-                    window.set_icon(Some(&pix));
-                }
-            }
-        }
+    pub fn build(app: &adw::Application) -> Rc<Self> {
+        let window = adw::ApplicationWindow::builder()
+            .application(app)
+            .title("Orchestrator")
+            .default_width(1220)
+            .default_height(790)
+            .build();
 
         let settings = load_settings();
         let (tx, rx) = mpsc::channel::<UiEvent>();
@@ -150,7 +148,6 @@ impl AppController {
                 ssh_tests: HashMap::new(),
                 show_logs: false,
                 last_logs_version: 0,
-                status_message: None,
             }),
             widgets: RefCell::new(None),
         });
@@ -158,63 +155,52 @@ impl AppController {
         ctrl.init_ui();
         ctrl.start_event_loop(rx);
         ctrl.trigger_scan();
-
-        window.show_all();
-        // Ensure initially hidden elements stay hidden after show_all
         ctrl.sync_visibility_and_render();
 
+        window.present();
         ctrl
     }
 
     fn init_ui(self: &Rc<Self>) {
+        let toolbar_view = adw::ToolbarView::new();
+
         // =====================================================================
-        // NATIVE UBUNTU HEADER BAR
+        // NATIVE UBUNTU 26.04 ADW HEADER BAR
         // =====================================================================
-        let header_bar = gtk::HeaderBar::new();
-        header_bar.set_show_close_button(true);
-        header_bar.set_title(Some("Orchestrator"));
+        let header_bar = adw::HeaderBar::new();
+        let window_title = adw::WindowTitle::new("Orchestrator", "Scanning...");
+        header_bar.set_title_widget(Some(&window_title));
 
         // Left: Back button (Manage view) + Workspace Folder button (List view)
-        let back_btn = gtk::Button::new();
-        let back_inner = gtk::Box::new(gtk::Orientation::Horizontal, 5);
-        back_inner.pack_start(
-            &gtk::Image::from_icon_name(Some("go-previous-symbolic"), gtk::IconSize::Menu),
-            false,
-            false,
-            0,
-        );
-        back_inner.pack_start(&gtk::Label::new(Some("Projects")), false, false, 0);
-        back_btn.add(&back_inner);
+        let back_btn = gtk4::Button::new();
+        let back_inner = gtk4::Box::new(gtk4::Orientation::Horizontal, 5);
+        back_inner.append(&gtk4::Image::from_icon_name("go-previous-symbolic"));
+        back_inner.append(&gtk4::Label::new(Some("Projects")));
+        back_btn.set_child(Some(&back_inner));
         {
             let c = self.clone();
             back_btn.connect_clicked(move |_| c.select_project(None));
         }
         header_bar.pack_start(&back_btn);
 
-        let folder_btn = gtk::Button::new();
+        let folder_btn = gtk4::Button::new();
         folder_btn.set_tooltip_text(Some("Change Projects Directory"));
-        let folder_inner = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        folder_inner.pack_start(
-            &gtk::Image::from_icon_name(Some("folder-open-symbolic"), gtk::IconSize::Menu),
-            false,
-            false,
-            0,
-        );
-        let folder_lbl = gtk::Label::new(Some(&self.state.borrow().settings.projects_root));
-        folder_lbl.set_ellipsize(gtk::pango::EllipsizeMode::Start);
+        let folder_inner = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+        folder_inner.append(&gtk4::Image::from_icon_name("folder-open-symbolic"));
+        let folder_lbl = gtk4::Label::new(Some(&self.state.borrow().settings.projects_root));
+        folder_lbl.set_ellipsize(pango::EllipsizeMode::Start);
         folder_lbl.set_max_width_chars(24);
-        folder_lbl.style_context().add_class("mono");
-        folder_inner.pack_start(&folder_lbl, false, false, 0);
-        folder_btn.add(&folder_inner);
+        folder_lbl.add_css_class("monospace");
+        folder_inner.append(&folder_lbl);
+        folder_btn.set_child(Some(&folder_inner));
         {
             let c = self.clone();
             folder_btn.connect_clicked(move |_| c.open_settings_dialog());
         }
         header_bar.pack_start(&folder_btn);
 
-        // Right controls (packed from right to left in HeaderBar)
-        let about_btn =
-            gtk::Button::from_icon_name(Some("help-about-symbolic"), gtk::IconSize::Menu);
+        // Right controls (packed from right to left)
+        let about_btn = gtk4::Button::from_icon_name("help-about-symbolic");
         about_btn.set_tooltip_text(Some("About Orchestrator"));
         {
             let c = self.clone();
@@ -225,8 +211,7 @@ impl AppController {
         }
         header_bar.pack_end(&about_btn);
 
-        let settings_btn =
-            gtk::Button::from_icon_name(Some("emblem-system-symbolic"), gtk::IconSize::Menu);
+        let settings_btn = gtk4::Button::from_icon_name("emblem-system-symbolic");
         settings_btn.set_tooltip_text(Some("Settings"));
         {
             let c = self.clone();
@@ -234,34 +219,24 @@ impl AppController {
         }
         header_bar.pack_end(&settings_btn);
 
-        let refresh_btn = gtk::Button::new();
+        let refresh_btn = gtk4::Button::new();
         refresh_btn.set_tooltip_text(Some("Refresh projects and running status"));
-        let refresh_icon_box = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-        refresh_icon_box.pack_start(
-            &gtk::Image::from_icon_name(Some("view-refresh-symbolic"), gtk::IconSize::Menu),
-            false,
-            false,
-            0,
-        );
-        refresh_btn.add(&refresh_icon_box);
+        let refresh_icon_box = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+        refresh_icon_box.append(&gtk4::Image::from_icon_name("view-refresh-symbolic"));
+        refresh_btn.set_child(Some(&refresh_icon_box));
         {
             let c = self.clone();
             refresh_btn.connect_clicked(move |_| c.trigger_scan());
         }
         header_bar.pack_end(&refresh_btn);
 
-        let log_toggle_btn = gtk::ToggleButton::new();
+        let log_toggle_btn = gtk4::ToggleButton::new();
         log_toggle_btn.set_tooltip_text(Some("Toggle Live Log Drawer"));
-        let log_inner = gtk::Box::new(gtk::Orientation::Horizontal, 5);
-        log_inner.pack_start(
-            &gtk::Image::from_icon_name(Some("utilities-terminal-symbolic"), gtk::IconSize::Menu),
-            false,
-            false,
-            0,
-        );
-        let log_toggle_lbl = gtk::Label::new(Some("Log"));
-        log_inner.pack_start(&log_toggle_lbl, false, false, 0);
-        log_toggle_btn.add(&log_inner);
+        let log_inner = gtk4::Box::new(gtk4::Orientation::Horizontal, 5);
+        log_inner.append(&gtk4::Image::from_icon_name("utilities-terminal-symbolic"));
+        let log_toggle_lbl = gtk4::Label::new(Some("Log"));
+        log_inner.append(&log_toggle_lbl);
+        log_toggle_btn.set_child(Some(&log_inner));
         {
             let c = self.clone();
             log_toggle_btn.connect_toggled(move |tb| {
@@ -271,47 +246,48 @@ impl AppController {
         header_bar.pack_end(&log_toggle_btn);
 
         // Active banner: "Active: <project_name>" + "Stop All"
-        let active_box = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        active_box.set_valign(gtk::Align::Center);
-        active_box.style_context().add_class("active-banner");
-        let active_dot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        let active_box = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+        active_box.set_valign(gtk4::Align::Center);
+        active_box.add_css_class("active-banner");
+        let active_dot = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
         active_dot.set_size_request(8, 8);
-        active_dot.set_halign(gtk::Align::Center);
-        active_dot.set_valign(gtk::Align::Center);
-        active_dot.style_context().add_class("status-dot");
-        active_dot.style_context().add_class("status-dot-running");
-        let active_lbl = gtk::Label::new(Some("Active:"));
-        active_lbl.set_valign(gtk::Align::Center);
-        active_lbl.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        active_dot.set_halign(gtk4::Align::Center);
+        active_dot.set_valign(gtk4::Align::Center);
+        active_dot.add_css_class("status-dot");
+        active_dot.add_css_class("status-dot-running");
+        let active_lbl = gtk4::Label::new(Some("Active:"));
+        active_lbl.set_valign(gtk4::Align::Center);
+        active_lbl.set_ellipsize(pango::EllipsizeMode::End);
         active_lbl.set_max_width_chars(28);
-        let stop_all_btn = gtk::Button::with_label("Stop All");
-        stop_all_btn.set_valign(gtk::Align::Center);
-        stop_all_btn.style_context().add_class("destructive-action");
-        stop_all_btn.style_context().add_class("compact-btn");
+        let stop_all_btn = gtk4::Button::with_label("Stop All");
+        stop_all_btn.set_valign(gtk4::Align::Center);
+        stop_all_btn.add_css_class("destructive-action");
+        stop_all_btn.add_css_class("compact-btn");
         {
             let c = self.clone();
             stop_all_btn.connect_clicked(move |_| c.request_stop_all());
         }
-        active_box.pack_start(&active_dot, false, false, 0);
-        active_box.pack_start(&active_lbl, false, false, 0);
-        active_box.pack_start(&stop_all_btn, false, false, 0);
+        active_box.append(&active_dot);
+        active_box.append(&active_lbl);
+        active_box.append(&stop_all_btn);
         header_bar.pack_end(&active_box);
 
-        self.window.set_titlebar(Some(&header_bar));
+        toolbar_view.add_top_bar(&header_bar);
 
         // =====================================================================
-        // MAIN VERTICAL LAYOUT
+        // MAIN VERTICAL LAYOUT INSIDE ADW TOAST OVERLAY
         // =====================================================================
-        let root_vbox = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        let toast_overlay = adw::ToastOverlay::new();
+        let root_vbox = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
 
-        // Search + Filter Toolbar (visible on project list view)
-        let toolbar_box = gtk::Box::new(gtk::Orientation::Horizontal, 14);
-        toolbar_box.style_context().add_class("toolbar-bar");
+        // Search + Filter Toolbar (List view)
+        let toolbar_box = gtk4::Box::new(gtk4::Orientation::Horizontal, 14);
+        toolbar_box.add_css_class("toolbar-bar");
 
-        let search_entry = gtk::SearchEntry::new();
+        let search_entry = gtk4::SearchEntry::new();
         search_entry.set_placeholder_text(Some("Search projects by name, URL, or git remote..."));
         search_entry.set_hexpand(true);
-        search_entry.set_valign(gtk::Align::Center);
+        search_entry.set_valign(gtk4::Align::Center);
         {
             let c = self.clone();
             search_entry.connect_search_changed(move |se| {
@@ -319,16 +295,16 @@ impl AppController {
                 c.render_content();
             });
         }
-        toolbar_box.pack_start(&search_entry, true, true, 0);
+        toolbar_box.append(&search_entry);
 
-        let filter_group = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-        filter_group.set_valign(gtk::Align::Center);
-        filter_group.style_context().add_class("linked");
+        let filter_group = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+        filter_group.set_valign(gtk4::Align::Center);
+        filter_group.add_css_class("linked");
 
-        let filter_fav_btn = gtk::Button::with_label("Favorites");
-        let filter_all_btn = gtk::Button::with_label("All");
-        let filter_run_btn = gtk::Button::with_label("Running (0)");
-        let filter_dock_btn = gtk::Button::with_label("Docker");
+        let filter_fav_btn = gtk4::Button::with_label("Favorites");
+        let filter_all_btn = gtk4::Button::with_label("All");
+        let filter_run_btn = gtk4::Button::with_label("Running (0)");
+        let filter_dock_btn = gtk4::Button::with_label("Docker");
 
         for (btn, mode) in [
             (&filter_fav_btn, FilterMode::Favorites),
@@ -338,51 +314,44 @@ impl AppController {
         ] {
             let c = self.clone();
             btn.connect_clicked(move |_| c.set_filter_mode(mode));
-            filter_group.pack_start(btn, false, false, 0);
+            filter_group.append(btn);
         }
-        toolbar_box.pack_end(&filter_group, false, false, 0);
-        root_vbox.pack_start(&toolbar_box, false, false, 0);
-
-        // Status Toast Banner (auto-hidden when empty)
-        let status_bar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        status_bar.set_margin_top(6);
-        status_bar.set_margin_start(20);
-        status_bar.set_margin_end(20);
-        status_bar.set_margin_bottom(6);
-        let status_lbl = gtk::Label::new(None);
-        status_lbl.set_halign(gtk::Align::Start);
-        status_lbl.style_context().add_class("pill");
-        status_lbl.style_context().add_class("pill-active");
-        status_bar.pack_start(&status_lbl, false, false, 0);
-        root_vbox.pack_start(&status_bar, false, false, 0);
+        toolbar_box.append(&filter_group);
+        root_vbox.append(&toolbar_box);
 
         // Content area (Project List OR Project Manage)
-        let content_box = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        let content_box = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
         content_box.set_vexpand(true);
-        root_vbox.pack_start(&content_box, true, true, 0);
+        root_vbox.append(&content_box);
 
         // =====================================================================
-        // COLLAPSIBLE BOTTOM LOG DRAWER
+        // COLLAPSIBLE BOTTOM LOG DRAWER (Smooth GTK4 Revealer)
         // =====================================================================
-        let log_drawer = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        log_drawer.style_context().add_class("log-drawer");
+        let log_revealer = gtk4::Revealer::builder()
+            .transition_type(gtk4::RevealerTransitionType::SlideUp)
+            .transition_duration(180)
+            .reveal_child(false)
+            .build();
+
+        let log_drawer = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+        log_drawer.add_css_class("log-drawer");
         log_drawer.set_size_request(-1, 220);
 
-        let log_hdr = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        log_hdr.style_context().add_class("log-drawer-header");
+        let log_hdr = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+        log_hdr.add_css_class("log-drawer-header");
 
-        let log_title = gtk::Label::new(Some("LOG"));
-        log_title.set_valign(gtk::Align::Center);
-        log_title.style_context().add_class("section-title");
-        log_hdr.pack_start(&log_title, false, false, 0);
+        let log_title = gtk4::Label::new(Some("LOG"));
+        log_title.set_valign(gtk4::Align::Center);
+        log_title.add_css_class("section-title");
+        log_hdr.append(&log_title);
 
-        let log_procs_box = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        let log_procs_box = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
         log_procs_box.set_hexpand(true);
-        log_procs_box.set_valign(gtk::Align::Center);
-        log_hdr.pack_start(&log_procs_box, true, true, 6);
+        log_procs_box.set_valign(gtk4::Align::Center);
+        log_hdr.append(&log_procs_box);
 
-        let clear_btn = gtk::Button::with_label("Clear");
-        clear_btn.style_context().add_class("compact-btn");
+        let clear_btn = gtk4::Button::with_label("Clear");
+        clear_btn.add_css_class("compact-btn");
         {
             let c = self.clone();
             clear_btn.connect_clicked(move |_| {
@@ -390,42 +359,46 @@ impl AppController {
                 c.refresh_log_drawer();
             });
         }
-        let hide_btn = gtk::Button::with_label("Hide");
-        hide_btn.style_context().add_class("compact-btn");
+        let hide_btn = gtk4::Button::with_label("Hide");
+        hide_btn.add_css_class("compact-btn");
         {
             let c = self.clone();
             hide_btn.connect_clicked(move |_| c.set_show_logs(false));
         }
-        log_hdr.pack_end(&hide_btn, false, false, 0);
-        log_hdr.pack_end(&clear_btn, false, false, 0);
-        log_drawer.pack_start(&log_hdr, false, false, 0);
+        log_hdr.append(&clear_btn);
+        log_hdr.append(&hide_btn);
+        log_drawer.append(&log_hdr);
 
-        let log_scroll = gtk::ScrolledWindow::new(gtk::Adjustment::NONE, gtk::Adjustment::NONE);
+        let log_scroll = gtk4::ScrolledWindow::new();
         log_scroll.set_vexpand(true);
-        log_scroll.set_policy(gtk::PolicyType::Automatic, gtk::PolicyType::Automatic);
+        log_scroll.set_policy(gtk4::PolicyType::Automatic, gtk4::PolicyType::Automatic);
 
-        let log_text_view = gtk::TextView::new();
+        let log_text_view = gtk4::TextView::new();
         log_text_view.set_editable(false);
         log_text_view.set_cursor_visible(false);
-        log_text_view.set_wrap_mode(gtk::WrapMode::WordChar);
-        log_text_view.set_left_margin(12);
-        log_text_view.set_right_margin(12);
-        log_text_view.set_top_margin(6);
-        log_text_view.set_bottom_margin(8);
-        log_text_view.style_context().add_class("log-view");
-        log_scroll.add(&log_text_view);
-        log_drawer.pack_start(&log_scroll, true, true, 0);
+        log_text_view.set_wrap_mode(gtk4::WrapMode::WordChar);
+        log_text_view.set_left_margin(14);
+        log_text_view.set_right_margin(14);
+        log_text_view.set_top_margin(8);
+        log_text_view.set_bottom_margin(10);
+        log_text_view.add_css_class("log-view");
+        log_scroll.set_child(Some(&log_text_view));
+        log_drawer.append(&log_scroll);
 
-        root_vbox.pack_end(&log_drawer, false, false, 0);
+        log_revealer.set_child(Some(&log_drawer));
+        root_vbox.append(&log_revealer);
 
-        self.window.add(&root_vbox);
+        toast_overlay.set_child(Some(&root_vbox));
+        toolbar_view.set_content(Some(&toast_overlay));
+        self.window.set_content(Some(&toolbar_view));
 
         // Escape key handler (back from manage / clear search)
+        let key_ctrl = gtk4::EventControllerKey::new();
         {
             let c = self.clone();
             let se = search_entry.clone();
-            self.window.connect_key_press_event(move |_, ev| {
-                if ev.keyval() == gdk::keys::constants::Escape {
+            key_ctrl.connect_key_pressed(move |_, key, _, _| {
+                if key == gdk::Key::Escape {
                     let has_sel = c.state.borrow().selected_project.is_some();
                     if has_sel {
                         c.select_project(None);
@@ -439,9 +412,11 @@ impl AppController {
                 glib::Propagation::Proceed
             });
         }
+        self.window.add_controller(key_ctrl);
 
         *self.widgets.borrow_mut() = Some(UiWidgets {
-            header_bar,
+            window_title,
+            toast_overlay,
             back_btn,
             folder_btn,
             folder_lbl,
@@ -457,10 +432,8 @@ impl AppController {
             filter_all_btn,
             filter_run_btn,
             filter_dock_btn,
-            status_bar,
-            status_lbl,
             content_box,
-            log_drawer,
+            log_revealer,
             log_procs_box,
             log_text_view,
             log_scroll,
@@ -468,7 +441,7 @@ impl AppController {
     }
 
     fn start_event_loop(self: &Rc<Self>, rx: mpsc::Receiver<UiEvent>) {
-        // Poll worker events & live logs smoothly every 50ms on GTK main loop
+        // Poll worker events & live logs smoothly every 50ms on GTK4 main loop
         {
             let c = self.clone();
             glib::timeout_add_local(Duration::from_millis(50), move || {
@@ -487,9 +460,9 @@ impl AppController {
                                 let mut st = c.state.borrow_mut();
                                 st.busy_project = None;
                                 st.pending_actions.remove(&format!("activate:{project}"));
-                                if let Err(e) = result {
-                                    st.status_message = Some(format!("Activate failed: {e}"));
-                                }
+                            }
+                            if let Err(e) = result {
+                                c.show_toast(&format!("Activate failed: {e}"));
                             }
                             c.trigger_scan();
                             need_render = true;
@@ -508,10 +481,7 @@ impl AppController {
                             need_render = true;
                         }
                         UiEvent::StopAllFinished => {
-                            {
-                                let mut st = c.state.borrow_mut();
-                                st.stopping_all = false;
-                            }
+                            c.state.borrow_mut().stopping_all = false;
                             c.trigger_scan();
                             need_render = true;
                         }
@@ -564,7 +534,7 @@ impl AppController {
     }
 
     // =========================================================================
-    // STATE ACCESSORS FOR CHILD VIEWS
+    // STATE ACCESSORS
     // =========================================================================
 
     pub fn settings(&self) -> AppSettings {
@@ -702,7 +672,6 @@ impl AppController {
             .cloned()
             .collect();
 
-        // Sort: running first, favorites second, then alphabetical
         list.sort_by(|a, b| {
             b.is_running
                 .cmp(&a.is_running)
@@ -720,6 +689,13 @@ impl AppController {
     // =========================================================================
     // USER ACTIONS & MUTATIONS
     // =========================================================================
+
+    pub fn show_toast(&self, msg: &str) {
+        if let Some(w) = self.widgets.borrow().as_ref() {
+            let toast = adw::Toast::builder().title(msg).timeout(3).build();
+            w.toast_overlay.add_toast(toast);
+        }
+    }
 
     pub fn set_filter_mode(self: &Rc<Self>, mode: FilterMode) {
         self.state.borrow_mut().filter_mode = mode;
@@ -748,26 +724,11 @@ impl AppController {
             if w.log_toggle_btn.is_active() != show {
                 w.log_toggle_btn.set_active(show);
             }
-            w.log_drawer.set_visible(show);
+            w.log_revealer.set_reveal_child(show);
         }
         if show {
             self.refresh_log_drawer();
         }
-    }
-
-    pub fn show_status(self: &Rc<Self>, msg: &str) {
-        self.state.borrow_mut().status_message = Some(msg.to_string());
-        self.update_status_bar();
-        let c = self.clone();
-        let expected = msg.to_string();
-        glib::timeout_add_local_once(Duration::from_secs(4), move || {
-            let mut st = c.state.borrow_mut();
-            if st.status_message.as_deref() == Some(expected.as_str()) {
-                st.status_message = None;
-                drop(st);
-                c.update_status_bar();
-            }
-        });
     }
 
     pub fn trigger_scan(self: &Rc<Self>) {
@@ -806,9 +767,9 @@ impl AppController {
 
         if let Some(cfg) = updated_cfg {
             if let Err(e) = save_project_config(project_name, &cfg) {
-                self.show_status(&format!("Failed to save config: {e}"));
+                self.show_toast(&format!("Failed to save config: {e}"));
             } else if let Some(msg) = toast {
-                self.show_status(msg);
+                self.show_toast(msg);
             }
         }
         self.sync_visibility_and_render();
@@ -836,25 +797,26 @@ impl AppController {
     }
 
     pub fn request_stop_project(self: &Rc<Self>, proj: &ProjectInfo) {
-        if !dialogs::show_confirm_stop_one(&self.window, proj) {
-            return;
-        }
-        {
-            let mut st = self.state.borrow_mut();
-            st.busy_project = Some(proj.name.clone());
-            st.pending_actions.insert(format!("stop:{}", proj.name));
-        }
-        self.set_show_logs(true);
-        self.sync_visibility_and_render();
-
-        let shared = self.shared.clone();
-        let tx = self.tx.clone();
+        let c = self.clone();
         let pname = proj.name.clone();
-        thread::spawn(move || {
-            let outcome = stop_project(&shared, &pname);
-            let _ = tx.send(UiEvent::StopFinished {
-                project: pname,
-                quit_app: matches!(outcome, StopOutcome::QuitSelfApp),
+        dialogs::show_confirm_stop_one(&self.window, proj, move || {
+            {
+                let mut st = c.state.borrow_mut();
+                st.busy_project = Some(pname.clone());
+                st.pending_actions.insert(format!("stop:{pname}"));
+            }
+            c.set_show_logs(true);
+            c.sync_visibility_and_render();
+
+            let shared = c.shared.clone();
+            let tx = c.tx.clone();
+            let name_c = pname.clone();
+            thread::spawn(move || {
+                let outcome = stop_project(&shared, &name_c);
+                let _ = tx.send(UiEvent::StopFinished {
+                    project: name_c,
+                    quit_app: matches!(outcome, StopOutcome::QuitSelfApp),
+                });
             });
         });
     }
@@ -871,18 +833,18 @@ impl AppController {
         if names.is_empty() {
             return;
         }
-        if !dialogs::show_confirm_stop_all(&self.window, &names) {
-            return;
-        }
-        self.state.borrow_mut().stopping_all = true;
-        self.set_show_logs(true);
-        self.sync_visibility_and_render();
+        let c = self.clone();
+        dialogs::show_confirm_stop_all(&self.window, &names, move || {
+            c.state.borrow_mut().stopping_all = true;
+            c.set_show_logs(true);
+            c.sync_visibility_and_render();
 
-        let shared = self.shared.clone();
-        let tx = self.tx.clone();
-        thread::spawn(move || {
-            stop_all_projects(&shared);
-            let _ = tx.send(UiEvent::StopAllFinished);
+            let shared = c.shared.clone();
+            let tx = c.tx.clone();
+            thread::spawn(move || {
+                stop_all_projects(&shared);
+                let _ = tx.send(UiEvent::StopAllFinished);
+            });
         });
     }
 
@@ -1012,36 +974,39 @@ impl AppController {
 
     pub fn open_notes_dialog(self: &Rc<Self>, proj: &ProjectInfo) {
         let current = proj.config.notes.as_deref().unwrap_or("");
-        if let Some(updated) = dialogs::show_notes_dialog(&self.window, &proj.name, current) {
+        let c = self.clone();
+        let pname = proj.name.clone();
+        dialogs::show_notes_dialog(&self.window, &proj.name, current, move |updated| {
             let trimmed = updated.trim().to_string();
-            self.update_project_config(
-                &proj.name,
+            c.update_project_config(
+                &pname,
                 |cfg| {
                     cfg.notes = if trimmed.is_empty() {
                         None
                     } else {
-                        Some(updated)
+                        Some(updated.clone())
                     };
                 },
-                Some("Saved project notes."),
+                Some("Saved project notes"),
             );
-        }
+        });
     }
 
     pub fn open_settings_dialog(self: &Rc<Self>) {
         let current = self.settings();
-        if let Some(next) = dialogs::show_settings_dialog(&self.window, &current) {
+        let c = self.clone();
+        dialogs::show_settings_dialog(&self.window, &current, move |next| {
             match save_settings(&next) {
                 Ok(saved) => {
-                    self.state.borrow_mut().settings = saved;
-                    self.show_status("Settings saved.");
-                    self.trigger_scan();
+                    c.state.borrow_mut().settings = saved;
+                    c.show_toast("Settings saved");
+                    c.trigger_scan();
                 }
                 Err(e) => {
-                    self.show_status(&format!("Settings error: {e}"));
+                    c.show_toast(&format!("Settings error: {e}"));
                 }
             }
-        }
+        });
     }
 
     // =========================================================================
@@ -1051,7 +1016,6 @@ impl AppController {
     fn sync_visibility_and_render(self: &Rc<Self>) {
         self.update_header();
         self.update_toolbar();
-        self.update_status_bar();
         self.render_content();
         self.update_log_toggle_badge();
         if self.state.borrow().show_logs {
@@ -1070,10 +1034,10 @@ impl AppController {
         w.folder_lbl.set_text(&st.settings.projects_root);
 
         if let Some(ref sel) = st.selected_project {
-            w.header_bar.set_subtitle(Some(&format!("Managing: {sel}")));
+            w.window_title.set_subtitle(&format!("Managing: {sel}"));
         } else {
-            w.header_bar
-                .set_subtitle(Some(&format!("{} projects", st.projects.len())));
+            w.window_title
+                .set_subtitle(&format!("{} projects", st.projects.len()));
         }
 
         // Active projects excluding self-app
@@ -1089,7 +1053,8 @@ impl AppController {
         } else {
             w.active_lbl
                 .set_text(&format!("Active: {}", active_names.join(", ")));
-            w.stop_all_btn.set_sensitive(!st.stopping_all && st.busy_project.is_none());
+            w.stop_all_btn
+                .set_sensitive(!st.stopping_all && st.busy_project.is_none());
             w.stop_all_btn.set_label(if st.stopping_all {
                 "Stopping..."
             } else {
@@ -1099,22 +1064,19 @@ impl AppController {
         }
 
         // Refresh button spinner
-        for child in w.refresh_icon_box.children() {
-            w.refresh_icon_box.remove(&child);
-        }
+        clear_box(&w.refresh_icon_box);
         if st.scanning {
-            let sp = gtk::Spinner::new();
+            let sp = gtk4::Spinner::new();
             sp.start();
-            w.refresh_icon_box.pack_start(&sp, false, false, 0);
+            w.refresh_icon_box.append(&sp);
             w.refresh_btn.set_sensitive(false);
         } else {
-            let img = gtk::Image::from_icon_name(Some("view-refresh-symbolic"), gtk::IconSize::Menu);
-            w.refresh_icon_box.pack_start(&img, false, false, 0);
+            w.refresh_icon_box
+                .append(&gtk4::Image::from_icon_name("view-refresh-symbolic"));
             w.refresh_btn.set_sensitive(true);
         }
-        w.refresh_icon_box.show_all();
 
-        w.log_drawer.set_visible(st.show_logs);
+        w.log_revealer.set_reveal_child(st.show_logs);
     }
 
     fn update_toolbar(&self) {
@@ -1144,24 +1106,11 @@ impl AppController {
             (&w.filter_run_btn, FilterMode::Running),
             (&w.filter_dock_btn, FilterMode::Docker),
         ] {
-            let ctx = btn.style_context();
             if st.filter_mode == mode {
-                ctx.add_class("suggested-action");
+                btn.add_css_class("suggested-action");
             } else {
-                ctx.remove_class("suggested-action");
+                btn.remove_css_class("suggested-action");
             }
-        }
-    }
-
-    fn update_status_bar(&self) {
-        let w_guard = self.widgets.borrow();
-        let Some(w) = w_guard.as_ref() else { return };
-        let st = self.state.borrow();
-        if let Some(ref msg) = st.status_message {
-            w.status_lbl.set_text(msg);
-            w.status_bar.set_visible(true);
-        } else {
-            w.status_bar.set_visible(false);
         }
     }
 
@@ -1172,9 +1121,7 @@ impl AppController {
             w.content_box.clone()
         };
 
-        for child in content_box.children() {
-            content_box.remove(&child);
-        }
+        clear_box(&content_box);
 
         let selected = {
             let st = self.state.borrow();
@@ -1189,8 +1136,7 @@ impl AppController {
             project_list::build_project_list_widget(self)
         };
 
-        content_box.pack_start(&view, true, true, 0);
-        content_box.show_all();
+        content_box.append(&view);
     }
 
     fn update_log_toggle_badge(&self) {
@@ -1215,19 +1161,17 @@ impl AppController {
             )
         };
 
-        // Update running process chips
-        for child in procs_box.children() {
-            procs_box.remove(&child);
-        }
+        clear_box(&procs_box);
         for proc in self.shared.running_processes() {
-            let chip = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-            chip.style_context().add_class("pill");
-            chip.style_context().add_class("pill-active");
-            let sp = gtk::Spinner::new();
+            let chip = gtk4::Box::new(gtk4::Orientation::Horizontal, 5);
+            chip.add_css_class("status-pill");
+            chip.add_css_class("status-pill-active");
+            let sp = gtk4::Spinner::new();
             sp.start();
-            let lbl = gtk::Label::new(Some(&format!("{}: {}", proc.project, proc.label)));
-            let stop_b = gtk::Button::with_label("×");
-            stop_b.set_relief(gtk::ReliefStyle::None);
+            let lbl = gtk4::Label::new(Some(&format!("{}: {}", proc.project, proc.label)));
+            let stop_b = gtk4::Button::with_label("×");
+            stop_b.add_css_class("flat");
+            stop_b.add_css_class("flat-icon-btn");
             stop_b.set_tooltip_text(Some("Stop this process"));
             {
                 let shared = self.shared.clone();
@@ -1238,37 +1182,35 @@ impl AppController {
                     c.trigger_scan();
                 });
             }
-            chip.pack_start(&sp, false, false, 0);
-            chip.pack_start(&lbl, false, false, 0);
-            chip.pack_start(&stop_b, false, false, 0);
-            procs_box.pack_start(&chip, false, false, 0);
+            chip.append(&sp);
+            chip.append(&lbl);
+            chip.append(&stop_b);
+            procs_box.append(&chip);
         }
-        procs_box.show_all();
 
-        // Render log lines
         let (_, entries) = self.shared.logs_snapshot();
-        if let Some(buf) = text_view.buffer() {
-            let mut text = String::new();
-            if entries.is_empty() {
-                text.push_str("No logs yet. Activate a project or run a command to stream live output here.");
-            } else {
-                for e in &entries {
-                    let tag = match e.stream {
-                        LogStream::Stdout => "OUT",
-                        LogStream::Stderr => "ERR",
-                        LogStream::System => "SYS",
-                    };
-                    text.push_str(&format!(
-                        "[{}] [{}] [{}] {}\n",
-                        e.timestamp, e.project, tag, e.line
-                    ));
-                }
+        let mut text = String::new();
+        if entries.is_empty() {
+            text.push_str(
+                "No logs yet. Activate a project or run a command to stream live output here.",
+            );
+        } else {
+            for e in &entries {
+                let tag = match e.stream {
+                    LogStream::Stdout => "OUT",
+                    LogStream::Stderr => "ERR",
+                    LogStream::System => "SYS",
+                };
+                text.push_str(&format!(
+                    "[{}] [{}] [{}] {}\n",
+                    e.timestamp, e.project, tag, e.line
+                ));
             }
-            buf.set_text(&text);
-            let adj = scroll.vadjustment();
-            glib::idle_add_local_once(move || {
-                adj.set_value(adj.upper() - adj.page_size());
-            });
         }
+        text_view.buffer().set_text(&text);
+        let adj = scroll.vadjustment();
+        glib::idle_add_local_once(move || {
+            adj.set_value(adj.upper() - adj.page_size());
+        });
     }
 }

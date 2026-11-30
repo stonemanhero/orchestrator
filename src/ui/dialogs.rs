@@ -1,10 +1,17 @@
 use crate::models::{
     AppSettings, ProjectInfo, BROWSER_OPTIONS, IDE_OPTIONS, TERMINAL_OPTIONS,
 };
-use gtk::prelude::*;
+use gtk4::prelude::*;
+use libadwaita as adw;
+use libadwaita::prelude::*;
+use std::rc::Rc;
 
-pub fn show_confirm_stop_one(parent: &gtk::ApplicationWindow, proj: &ProjectInfo) -> bool {
-    let msg = if proj.is_self_app {
+pub fn show_confirm_stop_one<F: Fn() + 'static>(
+    parent: &adw::ApplicationWindow,
+    proj: &ProjectInfo,
+    on_confirm: F,
+) {
+    let body = if proj.is_self_app {
         format!(
             "Stop {}?\n\nThis will close the Orchestrator application.",
             proj.name
@@ -16,337 +23,334 @@ pub fn show_confirm_stop_one(parent: &gtk::ApplicationWindow, proj: &ProjectInfo
         )
     };
 
-    let dialog = gtk::MessageDialog::new(
-        Some(parent),
-        gtk::DialogFlags::MODAL | gtk::DialogFlags::DESTROY_WITH_PARENT,
-        gtk::MessageType::Warning,
-        gtk::ButtonsType::None,
-        &msg,
-    );
-    dialog.set_title("Are you sure?");
-    dialog.add_button("Cancel", gtk::ResponseType::Cancel);
-    let confirm_btn = dialog.add_button(
-        &format!("Yes, Stop {}", proj.name),
-        gtk::ResponseType::Accept,
-    );
-    confirm_btn
-        .style_context()
-        .add_class("destructive-action");
+    let dialog = adw::AlertDialog::new(Some("Are you sure?"), Some(&body));
+    dialog.add_response("cancel", "Cancel");
+    dialog.add_response("stop", &format!("Yes, Stop {}", proj.name));
+    dialog.set_response_appearance("stop", adw::ResponseAppearance::Destructive);
+    dialog.set_default_response(Some("cancel"));
+    dialog.set_close_response("cancel");
 
-    let resp = dialog.run();
-    dialog.close();
-    resp == gtk::ResponseType::Accept
+    dialog.connect_response(None, move |_, resp| {
+        if resp == "stop" {
+            on_confirm();
+        }
+    });
+    dialog.present(Some(parent));
 }
 
-pub fn show_confirm_stop_all(parent: &gtk::ApplicationWindow, project_names: &[String]) -> bool {
-    let msg = format!(
+pub fn show_confirm_stop_all<F: Fn() + 'static>(
+    parent: &adw::ApplicationWindow,
+    project_names: &[String],
+    on_confirm: F,
+) {
+    let body = format!(
         "Stop all running containers and servers across:\n{}?",
         project_names.join(", ")
     );
 
-    let dialog = gtk::MessageDialog::new(
-        Some(parent),
-        gtk::DialogFlags::MODAL | gtk::DialogFlags::DESTROY_WITH_PARENT,
-        gtk::MessageType::Warning,
-        gtk::ButtonsType::None,
-        &msg,
-    );
-    dialog.set_title("Stop All Active Projects");
-    dialog.add_button("Cancel", gtk::ResponseType::Cancel);
-    let confirm_btn = dialog.add_button("Yes, Stop All", gtk::ResponseType::Accept);
-    confirm_btn
-        .style_context()
-        .add_class("destructive-action");
+    let dialog = adw::AlertDialog::new(Some("Stop All Active Projects?"), Some(&body));
+    dialog.add_response("cancel", "Cancel");
+    dialog.add_response("stop_all", "Yes, Stop All");
+    dialog.set_response_appearance("stop_all", adw::ResponseAppearance::Destructive);
+    dialog.set_default_response(Some("cancel"));
+    dialog.set_close_response("cancel");
 
-    let resp = dialog.run();
-    dialog.close();
-    resp == gtk::ResponseType::Accept
+    dialog.connect_response(None, move |_, resp| {
+        if resp == "stop_all" {
+            on_confirm();
+        }
+    });
+    dialog.present(Some(parent));
 }
 
-pub fn show_notes_dialog(
-    parent: &gtk::ApplicationWindow,
+pub fn show_notes_dialog<F: Fn(String) + 'static>(
+    parent: &adw::ApplicationWindow,
     project_name: &str,
     current_notes: &str,
-) -> Option<String> {
-    let dialog = gtk::Dialog::with_buttons(
-        Some(&format!("Project Notes — {project_name}")),
-        Some(parent),
-        gtk::DialogFlags::MODAL | gtk::DialogFlags::DESTROY_WITH_PARENT,
-        &[
-            ("Cancel", gtk::ResponseType::Cancel),
-            ("Save Notes", gtk::ResponseType::Accept),
-        ],
-    );
-    dialog.set_default_size(520, 320);
-    if let Some(save_btn) = dialog.widget_for_response(gtk::ResponseType::Accept) {
-        save_btn.style_context().add_class("suggested-action");
-    }
+    on_save: F,
+) {
+    let dialog = adw::Dialog::builder()
+        .title(format!("Notes — {project_name}"))
+        .content_width(540)
+        .content_height(360)
+        .build();
 
-    let content = dialog.content_area();
-    content.set_margin_top(12);
-    content.set_margin_bottom(12);
-    content.set_margin_start(14);
-    content.set_margin_end(14);
-    content.set_spacing(8);
+    let toolbar = adw::ToolbarView::new();
+    let header = adw::HeaderBar::new();
+    header.set_show_end_title_buttons(false);
+    header.set_show_start_title_buttons(false);
 
-    let hint = gtk::Label::new(Some("Store credentials hints, setup notes, or reminders for this project:"));
-    hint.set_halign(gtk::Align::Start);
-    hint.style_context().add_class("dim-label");
-    content.pack_start(&hint, false, false, 0);
-
-    let scroll = gtk::ScrolledWindow::new(gtk::Adjustment::NONE, gtk::Adjustment::NONE);
-    scroll.set_shadow_type(gtk::ShadowType::In);
-    scroll.set_vexpand(true);
-
-    let tv = gtk::TextView::new();
-    tv.set_wrap_mode(gtk::WrapMode::WordChar);
-    tv.set_left_margin(8);
-    tv.set_right_margin(8);
-    tv.set_top_margin(8);
-    tv.set_bottom_margin(8);
-    if let Some(buf) = tv.buffer() {
-        buf.set_text(current_notes);
-    }
-    scroll.add(&tv);
-    content.pack_start(&scroll, true, true, 0);
-
-    dialog.show_all();
-    let resp = dialog.run();
-    let result = if resp == gtk::ResponseType::Accept {
-        tv.buffer().and_then(|b| {
-            let (s, e) = b.bounds();
-            b.text(&s, &e, false).map(|g| g.to_string())
-        })
-    } else {
-        None
-    };
-    dialog.close();
-    result
-}
-
-pub fn show_about_dialog(parent: &gtk::ApplicationWindow, projects_root: &str, count: usize) {
-    let dialog = gtk::AboutDialog::new();
-    dialog.set_transient_for(Some(parent));
-    dialog.set_modal(true);
-    dialog.set_program_name("Orchestrator");
-    dialog.set_version(Some("2.0.0 (Pure Rust + GTK3)"));
-    dialog.set_comments(Some(&format!(
-        "Native Ubuntu Project Switcher, Docker Compose & Dev Server Manager.\n\nWorkspace: {projects_root} ({count} projects)\nTheme: Native Ubuntu GTK Theme"
-    )));
-    dialog.set_license_type(gtk::License::Gpl30);
-    if let Ok(pix) = gtk::gdk_pixbuf::Pixbuf::from_file("assets/icon.png") {
-        dialog.set_logo(Some(&pix));
-    }
-    dialog.run();
-    dialog.close();
-}
-
-pub fn show_settings_dialog(
-    parent: &gtk::ApplicationWindow,
-    current: &AppSettings,
-) -> Option<AppSettings> {
-    let dialog = gtk::Dialog::with_buttons(
-        Some("Orchestrator Settings"),
-        Some(parent),
-        gtk::DialogFlags::MODAL | gtk::DialogFlags::DESTROY_WITH_PARENT,
-        &[
-            ("Cancel", gtk::ResponseType::Cancel),
-            ("Save Settings", gtk::ResponseType::Accept),
-        ],
-    );
-    dialog.set_default_size(580, 440);
-    if let Some(save_btn) = dialog.widget_for_response(gtk::ResponseType::Accept) {
-        save_btn.style_context().add_class("suggested-action");
-    }
-
-    let content = dialog.content_area();
-    content.set_margin_top(12);
-    content.set_margin_bottom(12);
-    content.set_margin_start(14);
-    content.set_margin_end(14);
-    content.set_spacing(10);
-
-    let notebook = gtk::Notebook::new();
-    notebook.set_vexpand(true);
-
-    // TAB 1: General Tools (IDE, Browser, Terminal)
-    let tools_box = gtk::Box::new(gtk::Orientation::Vertical, 12);
-    tools_box.set_margin_top(14);
-    tools_box.set_margin_bottom(14);
-    tools_box.set_margin_start(14);
-    tools_box.set_margin_end(14);
-
-    let ide_lbl = gtk::Label::new(Some("Default IDE / Code Editor"));
-    ide_lbl.set_halign(gtk::Align::Start);
-    let ide_combo = gtk::ComboBoxText::new();
-    for opt in IDE_OPTIONS {
-        ide_combo.append(Some(opt.value), opt.label);
-    }
-    ide_combo.set_active_id(Some(&current.ide));
-    let ide_custom = gtk::Entry::new();
-    ide_custom.set_placeholder_text(Some("Custom IDE command (when Custom is selected)"));
-    ide_custom.set_text(&current.ide_custom_command);
-
-    let browser_lbl = gtk::Label::new(Some("Default Web Browser"));
-    browser_lbl.set_halign(gtk::Align::Start);
-    let browser_combo = gtk::ComboBoxText::new();
-    for opt in BROWSER_OPTIONS {
-        browser_combo.append(Some(opt.value), opt.label);
-    }
-    browser_combo.set_active_id(Some(&current.browser));
-    let browser_custom = gtk::Entry::new();
-    browser_custom.set_placeholder_text(Some("Custom Browser command (when Custom is selected)"));
-    browser_custom.set_text(&current.browser_custom_command);
-
-    let term_lbl = gtk::Label::new(Some("Terminal Emulator"));
-    term_lbl.set_halign(gtk::Align::Start);
-    let term_combo = gtk::ComboBoxText::new();
-    for opt in TERMINAL_OPTIONS {
-        term_combo.append(Some(opt.value), opt.label);
-    }
-    term_combo.set_active_id(Some(&current.terminal));
-    let term_custom = gtk::Entry::new();
-    term_custom.set_placeholder_text(Some("Custom Terminal command (when Custom is selected)"));
-    term_custom.set_text(&current.terminal_custom_command);
-
-    let theme_note = gtk::Label::new(Some(
-        "Appearance: Automatically follows your Ubuntu desktop GTK theme.",
-    ));
-    theme_note.set_halign(gtk::Align::Start);
-    theme_note.style_context().add_class("dim-label");
-
-    tools_box.pack_start(&ide_lbl, false, false, 0);
-    tools_box.pack_start(&ide_combo, false, false, 0);
-    tools_box.pack_start(&ide_custom, false, false, 0);
-    tools_box.pack_start(&browser_lbl, false, false, 4);
-    tools_box.pack_start(&browser_combo, false, false, 0);
-    tools_box.pack_start(&browser_custom, false, false, 0);
-    tools_box.pack_start(&term_lbl, false, false, 4);
-    tools_box.pack_start(&term_combo, false, false, 0);
-    tools_box.pack_start(&term_custom, false, false, 0);
-    tools_box.pack_start(&theme_note, false, false, 6);
-
-    notebook.append_page(&tools_box, Some(&gtk::Label::new(Some("Tools & Defaults"))));
-
-    // TAB 2: Default Startup Behavior
-    let startup_box = gtk::Box::new(gtk::Orientation::Vertical, 10);
-    startup_box.set_margin_top(14);
-    startup_box.set_margin_bottom(14);
-    startup_box.set_margin_start(14);
-    startup_box.set_margin_end(14);
-
-    let startup_hint = gtk::Label::new(Some(
-        "Defaults applied to newly discovered projects when Activate is clicked:",
-    ));
-    startup_hint.set_halign(gtk::Align::Start);
-    startup_hint.style_context().add_class("dim-label");
-
-    let cb_stop_others =
-        gtk::CheckButton::with_label("Stop other running Docker projects first");
-    cb_stop_others.set_active(current.default_startup.stop_others_on_switch);
-
-    let cb_start_docker =
-        gtk::CheckButton::with_label("Start Docker Compose containers (docker compose up -d)");
-    cb_start_docker.set_active(current.default_startup.start_docker_on_switch);
-
-    let cb_open_ide = gtk::CheckButton::with_label("Open project in IDE on Activate");
-    cb_open_ide.set_active(current.default_startup.open_ide_on_switch);
-
-    let cb_open_browser =
-        gtk::CheckButton::with_label("Open project URLs in Browser on Activate");
-    cb_open_browser.set_active(current.default_startup.open_browser_on_switch);
-
-    startup_box.pack_start(&startup_hint, false, false, 0);
-    startup_box.pack_start(&cb_stop_others, false, false, 4);
-    startup_box.pack_start(&cb_start_docker, false, false, 2);
-    startup_box.pack_start(&cb_open_ide, false, false, 2);
-    startup_box.pack_start(&cb_open_browser, false, false, 2);
-
-    notebook.append_page(&startup_box, Some(&gtk::Label::new(Some("Default Startup"))));
-
-    // TAB 3: Projects Folder
-    let folder_box = gtk::Box::new(gtk::Orientation::Vertical, 10);
-    folder_box.set_margin_top(14);
-    folder_box.set_margin_bottom(14);
-    folder_box.set_margin_start(14);
-    folder_box.set_margin_end(14);
-
-    let folder_lbl = gtk::Label::new(Some("Root Projects Directory"));
-    folder_lbl.set_halign(gtk::Align::Start);
-
-    let folder_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    let folder_entry = gtk::Entry::new();
-    folder_entry.set_text(&current.projects_root);
-    folder_entry.style_context().add_class("mono");
-    folder_entry.set_hexpand(true);
-
-    let browse_btn = gtk::Button::with_label("Browse...");
+    let cancel_btn = gtk4::Button::with_label("Cancel");
     {
-        let entry_ref = folder_entry.clone();
-        let dlg_ref = dialog.clone();
-        browse_btn.connect_clicked(move |_| {
-            let chooser = gtk::FileChooserDialog::with_buttons(
-                Some("Select Projects Folder"),
-                Some(&dlg_ref),
-                gtk::FileChooserAction::SelectFolder,
-                &[
-                    ("Cancel", gtk::ResponseType::Cancel),
-                    ("Select", gtk::ResponseType::Accept),
-                ],
-            );
-            if chooser.run() == gtk::ResponseType::Accept {
-                if let Some(path) = chooser.filename() {
-                    entry_ref.set_text(&path.to_string_lossy());
-                }
-            }
-            chooser.close();
+        let dlg = dialog.clone();
+        cancel_btn.connect_clicked(move |_| {
+            dlg.close();
+        });
+    }
+    header.pack_start(&cancel_btn);
+
+    let save_btn = gtk4::Button::with_label("Save Notes");
+    save_btn.add_css_class("suggested-action");
+    header.pack_end(&save_btn);
+
+    toolbar.add_top_bar(&header);
+
+    let body = gtk4::Box::new(gtk4::Orientation::Vertical, 10);
+    body.set_margin_top(14);
+    body.set_margin_bottom(16);
+    body.set_margin_start(16);
+    body.set_margin_end(16);
+
+    let hint = gtk4::Label::new(Some(
+        "Store credential hints, setup notes, or reminders for this project:",
+    ));
+    hint.set_halign(gtk4::Align::Start);
+    hint.set_xalign(0.0);
+    hint.add_css_class("dim-label");
+    body.append(&hint);
+
+    let scroll = gtk4::ScrolledWindow::new();
+    scroll.set_vexpand(true);
+    scroll.add_css_class("urls-frame");
+
+    let tv = gtk4::TextView::new();
+    tv.set_wrap_mode(gtk4::WrapMode::WordChar);
+    tv.set_left_margin(10);
+    tv.set_right_margin(10);
+    tv.set_top_margin(10);
+    tv.set_bottom_margin(10);
+    tv.buffer().set_text(current_notes);
+    scroll.set_child(Some(&tv));
+    body.append(&scroll);
+
+    {
+        let dlg = dialog.clone();
+        let tv_ref = tv.clone();
+        save_btn.connect_clicked(move |_| {
+            let buf = tv_ref.buffer();
+            let (s, e) = buf.bounds();
+            let text = buf.text(&s, &e, false).to_string();
+            on_save(text);
+            dlg.close();
         });
     }
 
-    folder_row.pack_start(&folder_entry, true, true, 0);
-    folder_row.pack_start(&browse_btn, false, false, 0);
+    toolbar.set_content(Some(&body));
+    dialog.set_child(Some(&toolbar));
+    dialog.present(Some(parent));
+}
 
-    let folder_hint = gtk::Label::new(Some(
-        "Orchestrator scans subdirectories inside this folder for Docker Compose stacks, local servers, apps, and static HTML projects.",
-    ));
-    folder_hint.set_halign(gtk::Align::Start);
-    folder_hint.set_line_wrap(true);
-    folder_hint.style_context().add_class("dim-label");
+pub fn show_about_dialog(parent: &adw::ApplicationWindow, projects_root: &str, count: usize) {
+    let about = adw::AboutDialog::builder()
+        .application_name("Orchestrator")
+        .version("2.0.0 (Pure Rust + GTK4 / libadwaita)")
+        .comments(format!(
+            "Native Ubuntu 26.04 Project Switcher, Docker Compose & Dev Server Manager.\n\nWorkspace: {projects_root} ({count} projects)\nTheme: Native Ubuntu GTK4 / libadwaita"
+        ))
+        .license_type(gtk4::License::Gpl30)
+        .application_icon("applications-development")
+        .build();
+    about.present(Some(parent));
+}
 
-    folder_box.pack_start(&folder_lbl, false, false, 0);
-    folder_box.pack_start(&folder_row, false, false, 0);
-    folder_box.pack_start(&folder_hint, false, false, 4);
+pub fn show_settings_dialog<F: Fn(AppSettings) + 'static>(
+    parent: &adw::ApplicationWindow,
+    current: &AppSettings,
+    on_save: F,
+) {
+    let dialog = adw::PreferencesDialog::builder()
+        .title("Orchestrator Settings")
+        .content_width(640)
+        .content_height(540)
+        .build();
 
-    notebook.append_page(&folder_box, Some(&gtk::Label::new(Some("Projects Folder"))));
+    // =========================================================================
+    // PAGE 1: Tools & Defaults
+    // =========================================================================
+    let tools_page = adw::PreferencesPage::builder()
+        .title("Tools & Defaults")
+        .icon_name("applications-engineering-symbolic")
+        .build();
 
-    content.pack_start(&notebook, true, true, 0);
-    dialog.show_all();
+    // IDE group
+    let ide_group = adw::PreferencesGroup::builder()
+        .title("Code Editor / IDE")
+        .build();
+    let ide_labels: Vec<&str> = IDE_OPTIONS.iter().map(|o| o.label).collect();
+    let ide_model = gtk4::StringList::new(&ide_labels);
+    let ide_row = adw::ComboRow::builder()
+        .title("Default IDE")
+        .model(&ide_model)
+        .build();
+    let ide_idx = IDE_OPTIONS
+        .iter()
+        .position(|o| o.value == current.ide)
+        .unwrap_or(0) as u32;
+    ide_row.set_selected(ide_idx);
+    let ide_custom_row = adw::EntryRow::builder()
+        .title("Custom IDE Command (when Custom is selected)")
+        .text(&current.ide_custom_command)
+        .build();
+    ide_group.add(&ide_row);
+    ide_group.add(&ide_custom_row);
+    tools_page.add(&ide_group);
 
-    let resp = dialog.run();
-    let result = if resp == gtk::ResponseType::Accept {
-        let mut next = current.clone();
-        next.projects_root = folder_entry.text().trim().to_string();
-        if let Some(id) = ide_combo.active_id() {
-            next.ide = id.to_string();
+    // Browser group
+    let browser_group = adw::PreferencesGroup::builder()
+        .title("Web Browser")
+        .build();
+    let browser_labels: Vec<&str> = BROWSER_OPTIONS.iter().map(|o| o.label).collect();
+    let browser_model = gtk4::StringList::new(&browser_labels);
+    let browser_row = adw::ComboRow::builder()
+        .title("Default Browser")
+        .model(&browser_model)
+        .build();
+    let browser_idx = BROWSER_OPTIONS
+        .iter()
+        .position(|o| o.value == current.browser)
+        .unwrap_or(0) as u32;
+    browser_row.set_selected(browser_idx);
+    let browser_custom_row = adw::EntryRow::builder()
+        .title("Custom Browser Command (when Custom is selected)")
+        .text(&current.browser_custom_command)
+        .build();
+    browser_group.add(&browser_row);
+    browser_group.add(&browser_custom_row);
+    tools_page.add(&browser_group);
+
+    // Terminal group
+    let term_group = adw::PreferencesGroup::builder()
+        .title("Terminal Emulator")
+        .description("Appearance automatically follows your Ubuntu 26.04 desktop theme & accent color.")
+        .build();
+    let term_labels: Vec<&str> = TERMINAL_OPTIONS.iter().map(|o| o.label).collect();
+    let term_model = gtk4::StringList::new(&term_labels);
+    let term_row = adw::ComboRow::builder()
+        .title("Terminal App")
+        .model(&term_model)
+        .build();
+    let term_idx = TERMINAL_OPTIONS
+        .iter()
+        .position(|o| o.value == current.terminal)
+        .unwrap_or(0) as u32;
+    term_row.set_selected(term_idx);
+    let term_custom_row = adw::EntryRow::builder()
+        .title("Custom Terminal Command (when Custom is selected)")
+        .text(&current.terminal_custom_command)
+        .build();
+    term_group.add(&term_row);
+    term_group.add(&term_custom_row);
+    tools_page.add(&term_group);
+
+    dialog.add(&tools_page);
+
+    // =========================================================================
+    // PAGE 2: Default Startup
+    // =========================================================================
+    let startup_page = adw::PreferencesPage::builder()
+        .title("Default Startup")
+        .icon_name("media-playback-start-symbolic")
+        .build();
+    let startup_group = adw::PreferencesGroup::builder()
+        .title("Activation Defaults")
+        .description("Applied to newly discovered projects when Activate is clicked:")
+        .build();
+
+    let sw_stop_others = adw::SwitchRow::builder()
+        .title("Stop other running Docker projects first")
+        .active(current.default_startup.stop_others_on_switch)
+        .build();
+    let sw_start_docker = adw::SwitchRow::builder()
+        .title("Start Docker Compose stack (docker compose up -d)")
+        .active(current.default_startup.start_docker_on_switch)
+        .build();
+    let sw_open_ide = adw::SwitchRow::builder()
+        .title("Open project in IDE on Activate")
+        .active(current.default_startup.open_ide_on_switch)
+        .build();
+    let sw_open_browser = adw::SwitchRow::builder()
+        .title("Open project URLs in Browser on Activate")
+        .active(current.default_startup.open_browser_on_switch)
+        .build();
+
+    startup_group.add(&sw_stop_others);
+    startup_group.add(&sw_start_docker);
+    startup_group.add(&sw_open_ide);
+    startup_group.add(&sw_open_browser);
+    startup_page.add(&startup_group);
+    dialog.add(&startup_page);
+
+    // =========================================================================
+    // PAGE 3: Projects Folder
+    // =========================================================================
+    let folder_page = adw::PreferencesPage::builder()
+        .title("Projects Folder")
+        .icon_name("folder-open-symbolic")
+        .build();
+    let folder_group = adw::PreferencesGroup::builder()
+        .title("Workspace Directory")
+        .description("Orchestrator scans subdirectories inside this folder for Docker Compose stacks, local servers, apps, and static HTML projects.")
+        .build();
+
+    let folder_entry_row = adw::EntryRow::builder()
+        .title("Root Projects Directory")
+        .text(&current.projects_root)
+        .build();
+    let browse_btn = gtk4::Button::builder()
+        .label("Browse…")
+        .valign(gtk4::Align::Center)
+        .build();
+    {
+        let entry_ref = folder_entry_row.clone();
+        let win_ref = parent.clone();
+        browse_btn.connect_clicked(move |_| {
+            let chooser = gtk4::FileDialog::builder()
+                .title("Select Projects Folder")
+                .modal(true)
+                .build();
+            let entry_c = entry_ref.clone();
+            chooser.select_folder(
+                Some(&win_ref),
+                gtk4::gio::Cancellable::NONE,
+                move |res| {
+                    if let Ok(file) = res {
+                        if let Some(path) = file.path() {
+                            entry_c.set_text(&path.to_string_lossy());
+                        }
+                    }
+                },
+            );
+        });
+    }
+    folder_entry_row.add_suffix(&browse_btn);
+    folder_group.add(&folder_entry_row);
+    folder_page.add(&folder_group);
+    dialog.add(&folder_page);
+
+    // Save automatically on close (native GNOME / Ubuntu Settings pattern)
+    let on_save = Rc::new(on_save);
+    let base_settings = current.clone();
+    dialog.connect_closed(move |_| {
+        let mut next = base_settings.clone();
+        next.projects_root = folder_entry_row.text().trim().to_string();
+        if let Some(opt) = IDE_OPTIONS.get(ide_row.selected() as usize) {
+            next.ide = opt.value.to_string();
         }
-        next.ide_custom_command = ide_custom.text().trim().to_string();
-        if let Some(id) = browser_combo.active_id() {
-            next.browser = id.to_string();
+        next.ide_custom_command = ide_custom_row.text().trim().to_string();
+        if let Some(opt) = BROWSER_OPTIONS.get(browser_row.selected() as usize) {
+            next.browser = opt.value.to_string();
         }
-        next.browser_custom_command = browser_custom.text().trim().to_string();
-        if let Some(id) = term_combo.active_id() {
-            next.terminal = id.to_string();
+        next.browser_custom_command = browser_custom_row.text().trim().to_string();
+        if let Some(opt) = TERMINAL_OPTIONS.get(term_row.selected() as usize) {
+            next.terminal = opt.value.to_string();
         }
-        next.terminal_custom_command = term_custom.text().trim().to_string();
-        next.default_startup.stop_others_on_switch = cb_stop_others.is_active();
-        next.default_startup.start_docker_on_switch = cb_start_docker.is_active();
-        next.default_startup.open_ide_on_switch = cb_open_ide.is_active();
-        next.default_startup.open_browser_on_switch = cb_open_browser.is_active();
-        Some(next)
-    } else {
-        None
-    };
+        next.terminal_custom_command = term_custom_row.text().trim().to_string();
+        next.default_startup.stop_others_on_switch = sw_stop_others.is_active();
+        next.default_startup.start_docker_on_switch = sw_start_docker.is_active();
+        next.default_startup.open_ide_on_switch = sw_open_ide.is_active();
+        next.default_startup.open_browser_on_switch = sw_open_browser.is_active();
+        on_save(next);
+    });
 
-    dialog.close();
-    result
+    dialog.present(Some(parent));
 }
