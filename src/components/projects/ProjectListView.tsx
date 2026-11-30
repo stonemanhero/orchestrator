@@ -28,6 +28,7 @@ export function ProjectListView({
   getProjectIdeInfo,
   getProjectBrowserInfo,
   projectHasWeb,
+  projectCanActivate,
   getSwitchSummary,
   onSelectProject,
   onUpdateProjectConfig,
@@ -45,6 +46,7 @@ export function ProjectListView({
   getProjectIdeInfo: (proj: ProjectInfo) => IdeOptionInfo;
   getProjectBrowserInfo: (proj: ProjectInfo) => BrowserOptionInfo;
   projectHasWeb: (proj: ProjectInfo) => boolean;
+  projectCanActivate: (proj: ProjectInfo) => boolean;
   getSwitchSummary: (proj: ProjectInfo) => string;
   onSelectProject: (name: string) => void;
   onUpdateProjectConfig: (name: string, patch: Partial<ProjectConfig>) => void;
@@ -74,6 +76,7 @@ export function ProjectListView({
             const projIde = getProjectIdeInfo(proj);
             const projBrowser = getProjectBrowserInfo(proj);
             const hasWeb = projectHasWeb(proj);
+            const canActivate = projectCanActivate(proj);
             const activeProfile = chromeProfiles.find(
               (c) => c.directory === (proj.config.chromeProfile || "Default")
             );
@@ -230,9 +233,13 @@ export function ProjectListView({
                   ) : (
                     <button
                       onClick={() => onSwitchProject(proj.name)}
-                      disabled={isAnyBusy}
+                      disabled={!canActivate || isAnyBusy}
                       title={switchSummary}
-                      className={`h-7 whitespace-nowrap shrink-0 flex items-center justify-center gap-1 px-2 rounded-md text-xs font-medium transition cursor-pointer ${BTN_GREEN}`}
+                      className={`h-7 whitespace-nowrap shrink-0 flex items-center justify-center gap-1 px-2 rounded-md text-xs font-medium transition ${
+                        !canActivate
+                          ? "bg-th-bg-panel border border-th-bg-card text-[#484f58] cursor-not-allowed"
+                          : `cursor-pointer ${BTN_GREEN}`
+                      }`}
                     >
                       {isBusy ? (
                         <RefreshCw className="w-3 h-3 shrink-0 animate-spin" />

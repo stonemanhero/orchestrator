@@ -594,6 +594,24 @@ export default function App() {
     });
   };
 
+  const projectCanActivate = (proj: ProjectInfo): boolean => {
+    const hasWeb = projectHasWeb(proj);
+    const autoCmds = (proj.config.commands || []).filter((c) => c.autoRunOnSwitch);
+    if (proj.hasDockerCompose && proj.config.startDockerOnSwitch && !proj.isRunning) {
+      return true;
+    }
+    if (proj.config.openPhpStormOnSwitch && !proj.isPhpStormOpen) {
+      return true;
+    }
+    if (hasWeb && proj.config.openChromeOnSwitch) {
+      return true;
+    }
+    if (autoCmds.length > 0) {
+      return true;
+    }
+    return false;
+  };
+
   const getSwitchSummary = (proj: ProjectInfo): string => {
     const projIde = getProjectIdeInfo(proj);
     const projBrowser = getProjectBrowserInfo(proj);
@@ -603,7 +621,11 @@ export default function App() {
       .filter((r) => r.name !== proj.name)
       .map((r) => r.name);
 
-    if (proj.config.stopOthersOnSwitch && otherRunning.length > 0) {
+    if (
+      proj.hasDockerCompose &&
+      proj.config.stopOthersOnSwitch &&
+      otherRunning.length > 0
+    ) {
       steps.push(`Stop ${otherRunning.join(", ")}`);
     }
     if (proj.hasDockerCompose && proj.config.startDockerOnSwitch && !proj.isRunning) {
@@ -626,7 +648,12 @@ export default function App() {
     if (autoCmds.length > 0) {
       steps.push(`Run ${autoCmds.length} task(s)`);
     }
-    return steps.length > 0 ? steps.join(" → ") : "Open configured tools";
+    if (steps.length > 0) {
+      return steps.join(" → ");
+    }
+    return proj.isPhpStormOpen
+      ? `Already open in ${projIde.shortLabel} (no Docker or Browser configured)`
+      : "No startup actions configured";
   };
 
   const handleOpenNotesModal = (proj: ProjectInfo) => {
@@ -763,6 +790,7 @@ export default function App() {
             getProjectIdeInfo={getProjectIdeInfo}
             getProjectBrowserInfo={getProjectBrowserInfo}
             projectHasWeb={projectHasWeb}
+            projectCanActivate={projectCanActivate}
             getSwitchSummary={getSwitchSummary}
             onSelectProject={setSelectedName}
             onUpdateProjectConfig={updateProjectConfig}
@@ -782,6 +810,7 @@ export default function App() {
             selectedProjIde={getProjectIdeInfo(selectedProject)}
             selectedProjBrowser={getProjectBrowserInfo(selectedProject)}
             selectedHasWeb={projectHasWeb(selectedProject)}
+            selectedCanActivate={projectCanActivate(selectedProject)}
             chromeProfiles={chromeProfiles}
             getSwitchSummary={getSwitchSummary}
             onUpdateProjectConfig={updateProjectConfig}

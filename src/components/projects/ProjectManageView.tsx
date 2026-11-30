@@ -45,6 +45,7 @@ export function ProjectManageView({
   selectedProjIde,
   selectedProjBrowser,
   selectedHasWeb,
+  selectedCanActivate,
   chromeProfiles,
   getSwitchSummary,
   onUpdateProjectConfig,
@@ -68,6 +69,7 @@ export function ProjectManageView({
   selectedProjIde: IdeOptionInfo;
   selectedProjBrowser: BrowserOptionInfo;
   selectedHasWeb: boolean;
+  selectedCanActivate: boolean;
   chromeProfiles: ChromeProfile[];
   getSwitchSummary: (proj: ProjectInfo) => string;
   onUpdateProjectConfig: (name: string, patch: Partial<ProjectConfig>) => void;
@@ -202,11 +204,15 @@ export function ProjectManageView({
                   </button>
                   <button
                     onClick={() => onSwitchProject(selectedProject.name)}
-                    disabled={isAnyBusy}
+                    disabled={!selectedCanActivate || isAnyBusy}
                     title={`Re-open ${selectedProjIde.shortLabel} (if not open)${
                       selectedHasWeb ? `, ${selectedProjBrowser.shortLabel} URLs,` : ""
                     } and run startup commands`}
-                    className={`h-8 whitespace-nowrap shrink-0 flex items-center gap-1.5 px-3.5 rounded-md text-xs font-medium transition cursor-pointer ${BTN_GREEN}`}
+                    className={`h-8 whitespace-nowrap shrink-0 flex items-center gap-1.5 px-3.5 rounded-md text-xs font-medium transition ${
+                      !selectedCanActivate
+                        ? "bg-th-bg-panel border border-th-bg-card text-[#484f58] cursor-not-allowed"
+                        : `cursor-pointer ${BTN_GREEN}`
+                    }`}
                   >
                     <Play className="w-3.5 h-3.5 shrink-0" />
                     <span>{selectedHasWeb ? "Launch IDE & Browser" : "Launch IDE"}</span>
@@ -215,8 +221,13 @@ export function ProjectManageView({
               ) : (
                 <button
                   onClick={() => onSwitchProject(selectedProject.name)}
-                  disabled={isAnyBusy}
-                  className={`h-8 whitespace-nowrap shrink-0 flex items-center gap-1.5 px-4 rounded-md text-xs font-semibold transition cursor-pointer ${BTN_GREEN}`}
+                  disabled={!selectedCanActivate || isAnyBusy}
+                  title={getSwitchSummary(selectedProject)}
+                  className={`h-8 whitespace-nowrap shrink-0 flex items-center gap-1.5 px-4 rounded-md text-xs font-semibold transition ${
+                    !selectedCanActivate
+                      ? "bg-th-bg-panel border border-th-bg-card text-[#484f58] cursor-not-allowed"
+                      : `cursor-pointer ${BTN_GREEN}`
+                  }`}
                 >
                   <Play className="w-3.5 h-3.5 shrink-0" />
                   <span>
@@ -377,48 +388,50 @@ export function ProjectManageView({
             </h2>
 
             <div className="space-y-3 text-xs">
-              <label className="flex items-start gap-2.5 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={Boolean(selectedProject.config.stopOthersOnSwitch)}
-                  onChange={(e) =>
-                    onUpdateProjectConfig(selectedProject.name, {
-                      stopOthersOnSwitch: e.target.checked,
-                    })
-                  }
-                  className="mt-0.5 w-4 h-4 accent-th-accent"
-                />
-                <div>
-                  <div className="font-medium text-th-text-main">
-                    Stop other running Docker projects first
-                  </div>
-                  <div className="text-th-text-muted">
-                    Frees ports 80, 3306, 8080, 8081 before starting this project
-                  </div>
-                </div>
-              </label>
-
               {selectedProject.hasDockerCompose && (
-                <label className="flex items-start gap-2.5 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(selectedProject.config.startDockerOnSwitch)}
-                    onChange={(e) =>
-                      onUpdateProjectConfig(selectedProject.name, {
-                        startDockerOnSwitch: e.target.checked,
-                      })
-                    }
-                    className="mt-0.5 w-4 h-4 accent-th-accent"
-                  />
-                  <div>
-                    <div className="font-medium text-th-text-main">
-                      Start Docker Compose containers
+                <>
+                  <label className="flex items-start gap-2.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(selectedProject.config.stopOthersOnSwitch)}
+                      onChange={(e) =>
+                        onUpdateProjectConfig(selectedProject.name, {
+                          stopOthersOnSwitch: e.target.checked,
+                        })
+                      }
+                      className="mt-0.5 w-4 h-4 accent-th-accent"
+                    />
+                    <div>
+                      <div className="font-medium text-th-text-main">
+                        Stop other running Docker projects first
+                      </div>
+                      <div className="text-th-text-muted">
+                        Frees ports 80, 3306, 8080, 8081 before starting this project
+                      </div>
                     </div>
-                    <div className="text-th-text-muted">
-                      Runs <code>docker compose up -d</code>
+                  </label>
+
+                  <label className="flex items-start gap-2.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(selectedProject.config.startDockerOnSwitch)}
+                      onChange={(e) =>
+                        onUpdateProjectConfig(selectedProject.name, {
+                          startDockerOnSwitch: e.target.checked,
+                        })
+                      }
+                      className="mt-0.5 w-4 h-4 accent-th-accent"
+                    />
+                    <div>
+                      <div className="font-medium text-th-text-main">
+                        Start Docker Compose containers
+                      </div>
+                      <div className="text-th-text-muted">
+                        Runs <code>docker compose up -d</code>
+                      </div>
                     </div>
-                  </div>
-                </label>
+                  </label>
+                </>
               )}
 
               <label className="flex items-start gap-2.5 cursor-pointer">

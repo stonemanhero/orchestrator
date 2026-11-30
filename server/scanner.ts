@@ -255,7 +255,8 @@ function buildDefaultConfig(
     browser: existing?.browser,
     browserCustomCommand: existing?.browserCustomCommand ?? "",
     stopOthersOnSwitch:
-      existing?.stopOthersOnSwitch ?? defStart.stopOthersOnSwitch ?? true,
+      existing?.stopOthersOnSwitch ??
+      (hasDockerCompose && (defStart.stopOthersOnSwitch ?? true)),
     startDockerOnSwitch:
       existing?.startDockerOnSwitch ??
       (defStart.startDockerOnSwitch !== false && hasDockerCompose),

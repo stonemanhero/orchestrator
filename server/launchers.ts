@@ -555,7 +555,7 @@ export async function switchProject(projectName: string) {
   const cfg = project.config;
   state.addLog(projectName, "system", `=== Switching active project to ${projectName} ===`);
 
-  if (cfg.stopOthersOnSwitch) {
+  if (project.hasDockerCompose && cfg.stopOthersOnSwitch) {
     await stopOtherDockerProjects(projectName);
   }
 
