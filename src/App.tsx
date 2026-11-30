@@ -2488,18 +2488,18 @@ export default function App() {
                       </div>
 
                       {/* Col 3: Action Buttons */}
-                      <div className="md:col-span-6 flex flex-wrap items-center md:justify-end gap-2 pl-7 md:pl-0">
+                      <div className="md:col-span-6 flex flex-wrap items-center md:justify-end gap-1.5 pl-7 md:pl-0">
                         {proj.isRunning ? (
                           <button
                             onClick={() => handleRequestStopDocker(proj)}
                             disabled={isAnyBusy}
                             title="Stop Docker containers for this project"
-                            className={`w-28 h-8 whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 px-3 rounded-md text-xs font-medium transition cursor-pointer ${BTN_RED}`}
+                            className={`h-7 whitespace-nowrap shrink-0 flex items-center justify-center gap-1 px-2 rounded-md text-xs font-medium transition cursor-pointer ${BTN_RED}`}
                           >
                             {isBusy ? (
-                              <RefreshCw className="w-3.5 h-3.5 shrink-0 animate-spin" />
+                              <RefreshCw className="w-3 h-3 shrink-0 animate-spin" />
                             ) : (
-                              <Square className="w-3.5 h-3.5 shrink-0" />
+                              <Square className="w-3 h-3 shrink-0" />
                             )}
                             <span>{isBusy ? "Stopping..." : "Stop"}</span>
                           </button>
@@ -2508,12 +2508,12 @@ export default function App() {
                             onClick={() => handleSwitchProject(proj.name)}
                             disabled={isAnyBusy}
                             title={switchSummary}
-                            className={`w-28 h-8 whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 px-3 rounded-md text-xs font-medium transition cursor-pointer ${BTN_GREEN}`}
+                            className={`h-7 whitespace-nowrap shrink-0 flex items-center justify-center gap-1 px-2 rounded-md text-xs font-medium transition cursor-pointer ${BTN_GREEN}`}
                           >
                             {isBusy ? (
-                              <RefreshCw className="w-3.5 h-3.5 shrink-0 animate-spin" />
+                              <RefreshCw className="w-3 h-3 shrink-0 animate-spin" />
                             ) : (
-                              <Play className="w-3.5 h-3.5 shrink-0" />
+                              <Play className="w-3 h-3 shrink-0" />
                             )}
                             <span>{isBusy ? "Starting..." : "Activate"}</span>
                           </button>
@@ -2527,13 +2527,13 @@ export default function App() {
                               ? `Already open in ${projIde.shortLabel}`
                               : `Open in ${projIde.shortLabel}`
                           }
-                          className={`h-8 whitespace-nowrap shrink-0 px-2.5 rounded-md border text-xs font-medium flex items-center gap-1.5 transition ${
+                          className={`h-7 whitespace-nowrap shrink-0 px-2 rounded-md border text-xs font-medium flex items-center gap-1 transition ${
                             proj.isPhpStormOpen
                               ? "bg-th-bg-panel border-th-bg-card text-[#484f58] cursor-not-allowed"
                               : "bg-th-bg-card hover:bg-th-border border-th-border text-th-text-main cursor-pointer"
                           }`}
                         >
-                          <Code2 className="w-3.5 h-3.5 shrink-0" />
+                          <Code2 className="w-3 h-3 shrink-0" />
                           <span>IDE</span>
                         </button>
 
@@ -2545,9 +2545,9 @@ export default function App() {
                               ? `Open ${projBrowser.shortLabel} (${activeProfile?.name || "Default"})`
                               : `Open ${projBrowser.shortLabel}`
                           }
-                          className="h-8 whitespace-nowrap shrink-0 px-2.5 rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-th-text-main text-xs font-medium flex items-center gap-1.5 transition cursor-pointer"
+                          className="h-7 whitespace-nowrap shrink-0 px-2 rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-th-text-main text-xs font-medium flex items-center gap-1 transition cursor-pointer"
                         >
-                          <Globe className="w-3.5 h-3.5 shrink-0 text-th-text-muted" />
+                          <Globe className="w-3 h-3 shrink-0 text-th-text-muted" />
                           <span>Browser</span>
                         </button>
 
@@ -2559,10 +2559,10 @@ export default function App() {
                               ? `Notes: ${proj.config.notes}`
                               : "Add or view project notes"
                           }
-                          className="h-8 whitespace-nowrap shrink-0 px-2.5 rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-th-text-main text-xs font-medium flex items-center gap-1.5 transition cursor-pointer"
+                          className="h-7 whitespace-nowrap shrink-0 px-2 rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-th-text-main text-xs font-medium flex items-center gap-1 transition cursor-pointer"
                         >
                           <StickyNote
-                            className={`w-3.5 h-3.5 shrink-0 ${
+                            className={`w-3 h-3 shrink-0 ${
                               hasNotes ? "text-th-highlight" : "text-th-text-muted"
                             }`}
                           />
@@ -2573,9 +2573,9 @@ export default function App() {
                           onClick={() => setSelectedName(proj.name)}
                           disabled={isAnyBusy}
                           title="Configure startup steps, IDE, Browser, URLs, SSH sessions, and working directories for commands"
-                          className="h-8 whitespace-nowrap shrink-0 px-2.5 rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-th-text-main text-xs font-medium flex items-center gap-1.5 transition cursor-pointer"
+                          className="h-7 whitespace-nowrap shrink-0 px-2 rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-th-text-main text-xs font-medium flex items-center gap-1 transition cursor-pointer"
                         >
-                          <Settings2 className="w-3.5 h-3.5 shrink-0 text-th-text-muted" />
+                          <Settings2 className="w-3 h-3 shrink-0 text-th-text-muted" />
                           <span>Manage</span>
                         </button>
                       </div>
