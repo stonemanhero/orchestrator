@@ -50,6 +50,7 @@ export type IdeChoice =
   | "custom";
 
 export type BrowserChoice =
+  | "none"
   | "chrome"
   | "chromium"
   | "brave"
@@ -664,8 +665,28 @@ export default function App() {
   };
 
   const getProjectBrowserInfo = (proj: ProjectInfo) => {
-    const effective = proj.config.browser || browserChoice;
+    if (proj.config.browser === "none") {
+      return {
+        value: "none" as BrowserChoice,
+        label: "No Browser (Desktop / CLI Project)",
+        shortLabel: "None",
+        supportsProfiles: false,
+      };
+    }
+    const effective =
+      proj.config.browser && proj.config.browser !== "default"
+        ? proj.config.browser
+        : browserChoice;
     return BROWSER_OPTIONS.find((o) => o.value === effective) || currentBrowserInfo;
+  };
+
+  const projectHasWeb = (proj: ProjectInfo): boolean => {
+    if (proj.config.browser === "none") return false;
+    const urls =
+      proj.config.urls && proj.config.urls.length > 0
+        ? proj.config.urls
+        : proj.detectedUrls || [];
+    return urls.some((u) => Boolean(u && u.trim().length > 0));
   };
 
   const fetchBootstrap = async (force = false) => {
@@ -1027,11 +1048,16 @@ export default function App() {
   };
 
   const handleOpenChrome = async (proj: ProjectInfo, specificUrl?: string) => {
-    const urls = specificUrl
-      ? [specificUrl]
-      : proj.config.urls && proj.config.urls.length > 0
-      ? proj.config.urls
-      : proj.detectedUrls;
+    if (proj.config.browser === "none" && !specificUrl) return;
+    const urls = (
+      specificUrl
+        ? [specificUrl]
+        : proj.config.urls && proj.config.urls.length > 0
+        ? proj.config.urls
+        : proj.detectedUrls || []
+    ).filter((u) => Boolean(u && u.trim().length > 0));
+    if (urls.length === 0) return;
+
     await fetch(`${API_BASE}/api/open/chrome`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -1130,6 +1156,7 @@ export default function App() {
   const getSwitchSummary = (proj: ProjectInfo): string => {
     const projIde = getProjectIdeInfo(proj);
     const projBrowser = getProjectBrowserInfo(proj);
+    const hasWeb = projectHasWeb(proj);
     const steps: string[] = [];
     const otherRunning = runningProjects
       .filter((r) => r.name !== proj.name)
@@ -1144,7 +1171,7 @@ export default function App() {
     if (proj.config.openPhpStormOnSwitch && !proj.isPhpStormOpen) {
       steps.push(`Open ${projIde.shortLabel}`);
     }
-    if (proj.config.openChromeOnSwitch && (proj.config.urls || []).length > 0) {
+    if (hasWeb && proj.config.openChromeOnSwitch) {
       const prof = chromeProfiles.find(
         (c) => c.directory === (proj.config.chromeProfile || "Default")
       );
@@ -2360,13 +2387,15 @@ export default function App() {
                   const isBusy = busyProject === proj.name;
                   const projIde = getProjectIdeInfo(proj);
                   const projBrowser = getProjectBrowserInfo(proj);
+                  const hasWeb = projectHasWeb(proj);
                   const activeProfile = chromeProfiles.find(
                     (c) => c.directory === (proj.config.chromeProfile || "Default")
                   );
-                  const primaryUrl =
-                    (proj.config.urls && proj.config.urls[0]) ||
-                    proj.detectedUrls[0] ||
-                    null;
+                  const primaryUrl = hasWeb
+                    ? (proj.config.urls && proj.config.urls[0]) ||
+                      proj.detectedUrls[0] ||
+                      null
+                    : null;
                   const hasNotes = Boolean(proj.config.notes && proj.config.notes.trim().length > 0);
                   const switchSummary = getSwitchSummary(proj);
 
@@ -2468,13 +2497,18 @@ export default function App() {
                             {primaryUrl}
                           </div>
                         ) : (
-                          <div className="text-[#484f58]">No URL configured</div>
+                          <div className="text-[#484f58]">
+                            {proj.config.browser === "none" ? "Desktop / CLI Project" : "No URL configured"}
+                          </div>
                         )}
                         <div className="text-[11px] text-th-text-muted truncate mt-0.5">
-                          IDE: {projIde.shortLabel} •{" "}
-                          {projBrowser.supportsProfiles
-                            ? `${projBrowser.shortLabel} (${activeProfile?.name || "Default"})`
-                            : projBrowser.shortLabel}
+                          {hasWeb
+                            ? `IDE: ${projIde.shortLabel} • ${
+                                projBrowser.supportsProfiles
+                                  ? `${projBrowser.shortLabel} (${activeProfile?.name || "Default"})`
+                                  : projBrowser.shortLabel
+                              }`
+                            : `IDE: ${projIde.shortLabel}`}
                         </div>
                         {proj.gitRemote && (
                           <div
@@ -2539,15 +2573,21 @@ export default function App() {
 
                         <button
                           onClick={() => handleOpenChrome(proj)}
-                          disabled={isAnyBusy}
+                          disabled={!hasWeb || isAnyBusy}
                           title={
-                            projBrowser.supportsProfiles
+                            !hasWeb
+                              ? "No browser URL configured for this project"
+                              : projBrowser.supportsProfiles
                               ? `Open ${projBrowser.shortLabel} (${activeProfile?.name || "Default"})`
                               : `Open ${projBrowser.shortLabel}`
                           }
-                          className="h-7 whitespace-nowrap shrink-0 px-2 rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-th-text-main text-xs font-medium flex items-center gap-1 transition cursor-pointer"
+                          className={`h-7 whitespace-nowrap shrink-0 px-2 rounded-md border text-xs font-medium flex items-center gap-1 transition ${
+                            !hasWeb
+                              ? "bg-th-bg-panel border-th-bg-card text-[#484f58] cursor-not-allowed"
+                              : "bg-th-bg-card hover:bg-th-border border-th-border text-th-text-main cursor-pointer"
+                          }`}
                         >
-                          <Globe className="w-3 h-3 shrink-0 text-th-text-muted" />
+                          <Globe className="w-3 h-3 shrink-0" />
                           <span>Browser</span>
                         </button>
 
@@ -2590,6 +2630,7 @@ export default function App() {
           (() => {
             const selectedProjIde = getProjectIdeInfo(selectedProject);
             const selectedProjBrowser = getProjectBrowserInfo(selectedProject);
+            const selectedHasWeb = projectHasWeb(selectedProject);
             return (
               <div className="flex-1 overflow-y-auto p-4 sm:p-6">
                 <div className="w-full space-y-5">
@@ -2647,11 +2688,13 @@ export default function App() {
                             <button
                               onClick={() => handleSwitchProject(selectedProject.name)}
                               disabled={isAnyBusy}
-                              title={`Re-open ${selectedProjIde.shortLabel} (if not open), ${selectedProjBrowser.shortLabel} URLs, and run startup commands`}
+                              title={`Re-open ${selectedProjIde.shortLabel} (if not open)${
+                                selectedHasWeb ? `, ${selectedProjBrowser.shortLabel} URLs,` : ""
+                              } and run startup commands`}
                               className={`h-8 whitespace-nowrap shrink-0 flex items-center gap-1.5 px-3.5 rounded-md text-xs font-medium transition cursor-pointer ${BTN_GREEN}`}
                             >
                               <Play className="w-3.5 h-3.5 shrink-0" />
-                              <span>Launch IDE & Browser</span>
+                              <span>{selectedHasWeb ? "Launch IDE & Browser" : "Launch IDE"}</span>
                             </button>
                           </>
                         ) : (
@@ -2881,25 +2924,27 @@ export default function App() {
                           </div>
                         </label>
 
-                        <label className="flex items-start gap-2.5 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={Boolean(selectedProject.config.openChromeOnSwitch)}
-                            onChange={(e) =>
-                              updateProjectConfig(selectedProject.name, {
-                                openChromeOnSwitch: e.target.checked,
-                              })
-                            }
-                            className="mt-0.5 w-4 h-4 accent-th-accent"
-                          />
-                          <div>
-                            <div className="font-medium text-th-text-main">
-                              {selectedProjBrowser.supportsProfiles
-                                ? `Open ${selectedProjBrowser.label} with selected profile & URLs`
-                                : `Open ${selectedProjBrowser.label} with project URLs`}
+                        {selectedProject.config.browser !== "none" && (
+                          <label className="flex items-start gap-2.5 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(selectedProject.config.openChromeOnSwitch)}
+                              onChange={(e) =>
+                                updateProjectConfig(selectedProject.name, {
+                                  openChromeOnSwitch: e.target.checked,
+                                })
+                              }
+                              className="mt-0.5 w-4 h-4 accent-th-accent"
+                            />
+                            <div>
+                              <div className="font-medium text-th-text-main">
+                                {selectedProjBrowser.supportsProfiles
+                                  ? `Open ${selectedProjBrowser.label} with selected profile & URLs`
+                                  : `Open ${selectedProjBrowser.label} with project URLs`}
+                              </div>
                             </div>
-                          </div>
-                        </label>
+                          </label>
+                        )}
                       </div>
 
                       {/* Per-Project IDE Override */}
@@ -2953,14 +2998,16 @@ export default function App() {
                         <h2 className="text-sm font-semibold text-white">
                           2. Project Browser & URLs
                         </h2>
-                        <button
-                          onClick={() => handleOpenChrome(selectedProject)}
-                          disabled={isAnyBusy}
-                          className="text-xs text-th-highlight hover:underline flex items-center gap-1 cursor-pointer"
-                        >
-                          <ExternalLink className="w-3 h-3" />
-                          <span>Open All in {selectedProjBrowser.shortLabel}</span>
-                        </button>
+                        {selectedHasWeb && (
+                          <button
+                            onClick={() => handleOpenChrome(selectedProject)}
+                            disabled={isAnyBusy}
+                            className="text-xs text-th-highlight hover:underline flex items-center gap-1 cursor-pointer"
+                          >
+                            <ExternalLink className="w-3 h-3" />
+                            <span>Open All in {selectedProjBrowser.shortLabel}</span>
+                          </button>
+                        )}
                       </div>
 
                       {/* Per-Project Web Browser Selector */}
@@ -2980,6 +3027,10 @@ export default function App() {
                             {
                               value: "default",
                               label: `Use Global Default (${currentBrowserInfo.label})`,
+                            },
+                            {
+                              value: "none",
+                              label: "No Browser (Desktop / CLI Project)",
                             },
                             ...BROWSER_OPTIONS.map((opt) => ({
                               value: opt.value,
@@ -3007,90 +3058,98 @@ export default function App() {
                         )}
                       </div>
 
-                      {selectedProjBrowser.supportsProfiles && (
-                        <div>
-                          <label className="block text-xs text-th-text-muted mb-1">
-                            {selectedProjBrowser.label} Profile
-                          </label>
-                          <CustomSelect
-                            value={selectedProject.config.chromeProfile || "Default"}
-                            onChange={(val) =>
-                              updateProjectConfig(selectedProject.name, {
-                                chromeProfile: val,
-                              })
-                            }
-                            options={chromeProfiles.map((prof) => ({
-                              value: prof.directory,
-                              label: `${prof.name} (${prof.userName || prof.directory})`,
-                            }))}
-                          />
+                      {selectedProject.config.browser === "none" ? (
+                        <div className="p-3 rounded-md bg-th-bg-input border border-th-border text-xs text-th-text-muted">
+                          Browser is disabled for this project (desktop app, library, or CLI tool). The <strong className="text-th-text-main">Browser</strong> button in the project list is disabled and no browser will open on Activate.
                         </div>
+                      ) : (
+                        <>
+                          {selectedProjBrowser.supportsProfiles && (
+                            <div>
+                              <label className="block text-xs text-th-text-muted mb-1">
+                                {selectedProjBrowser.label} Profile
+                              </label>
+                              <CustomSelect
+                                value={selectedProject.config.chromeProfile || "Default"}
+                                onChange={(val) =>
+                                  updateProjectConfig(selectedProject.name, {
+                                    chromeProfile: val,
+                                  })
+                                }
+                                options={chromeProfiles.map((prof) => ({
+                                  value: prof.directory,
+                                  label: `${prof.name} (${prof.userName || prof.directory})`,
+                                }))}
+                              />
+                            </div>
+                          )}
+
+                          <div className="space-y-2">
+                            <label className="block text-xs text-th-text-muted">
+                              URLs to open
+                            </label>
+                            {(selectedProject.config.urls || []).map((u, i) => (
+                              <div key={i} className="flex items-center gap-2">
+                                <input
+                                  type="text"
+                                  value={u}
+                                  onChange={(e) => {
+                                    const next = [...(selectedProject.config.urls || [])];
+                                    next[i] = e.target.value;
+                                    updateProjectConfig(selectedProject.name, { urls: next });
+                                  }}
+                                  className={`flex-1 min-w-0 font-mono !text-th-highlight ${INPUT_BASE}`}
+                                />
+                                <button
+                                  onClick={() => handleOpenChrome(selectedProject, u)}
+                                  disabled={isAnyBusy}
+                                  title={`Open this URL in ${selectedProjBrowser.shortLabel}`}
+                                  className="h-8 px-2.5 rounded bg-th-bg-card hover:bg-th-border border border-th-border text-xs text-th-text-main shrink-0 cursor-pointer"
+                                >
+                                  Open
+                                </button>
+                                <button
+                                  onClick={() => {
+                                    const next = (selectedProject.config.urls || []).filter(
+                                      (_, idx) => idx !== i
+                                    );
+                                    updateProjectConfig(selectedProject.name, { urls: next });
+                                  }}
+                                  disabled={isAnyBusy}
+                                  className="p-1.5 text-th-text-muted hover:text-th-danger-border shrink-0 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            ))}
+
+                            <div className="flex items-center gap-2 pt-1">
+                              <input
+                                type="text"
+                                value={newUrlInput}
+                                onChange={(e) => setNewUrlInput(e.target.value)}
+                                placeholder="http://localhost:8088"
+                                className={`flex-1 min-w-0 font-mono ${INPUT_BASE}`}
+                              />
+                              <button
+                                onClick={() => {
+                                  if (!newUrlInput.trim()) return;
+                                  const next = [
+                                    ...(selectedProject.config.urls || []),
+                                    newUrlInput.trim(),
+                                  ];
+                                  updateProjectConfig(selectedProject.name, { urls: next });
+                                  setNewUrlInput("");
+                                }}
+                                disabled={isAnyBusy}
+                                className={`h-8 px-3 rounded-md text-xs font-medium shrink-0 cursor-pointer ${BTN_GREEN}`}
+                              >
+                                + Add URL
+                              </button>
+                            </div>
+                          </div>
+                        </>
                       )}
-
-                      <div className="space-y-2">
-                        <label className="block text-xs text-th-text-muted">
-                          URLs to open
-                        </label>
-                        {(selectedProject.config.urls || []).map((u, i) => (
-                          <div key={i} className="flex items-center gap-2">
-                            <input
-                              type="text"
-                              value={u}
-                              onChange={(e) => {
-                                const next = [...(selectedProject.config.urls || [])];
-                                next[i] = e.target.value;
-                                updateProjectConfig(selectedProject.name, { urls: next });
-                              }}
-                              className={`flex-1 min-w-0 font-mono !text-th-highlight ${INPUT_BASE}`}
-                            />
-                            <button
-                              onClick={() => handleOpenChrome(selectedProject, u)}
-                              disabled={isAnyBusy}
-                              title={`Open this URL in ${selectedProjBrowser.shortLabel}`}
-                              className="h-8 px-2.5 rounded bg-th-bg-card hover:bg-th-border border border-th-border text-xs text-th-text-main shrink-0 cursor-pointer"
-                            >
-                              Open
-                            </button>
-                        <button
-                          onClick={() => {
-                            const next = (selectedProject.config.urls || []).filter(
-                              (_, idx) => idx !== i
-                            );
-                            updateProjectConfig(selectedProject.name, { urls: next });
-                          }}
-                          disabled={isAnyBusy}
-                          className="p-1.5 text-th-text-muted hover:text-th-danger-border shrink-0 cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    ))}
-
-                    <div className="flex items-center gap-2 pt-1">
-                      <input
-                        type="text"
-                        value={newUrlInput}
-                        onChange={(e) => setNewUrlInput(e.target.value)}
-                        placeholder="http://localhost:8088"
-                        className={`flex-1 min-w-0 font-mono ${INPUT_BASE}`}
-                      />
-                      <button
-                        onClick={() => {
-                          if (!newUrlInput.trim()) return;
-                          const next = [
-                            ...(selectedProject.config.urls || []),
-                            newUrlInput.trim(),
-                          ];
-                          updateProjectConfig(selectedProject.name, { urls: next });
-                          setNewUrlInput("");
-                        }}
-                        disabled={isAnyBusy}
-                        className={`h-8 px-3 rounded-md text-xs font-medium shrink-0 cursor-pointer ${BTN_GREEN}`}
-                      >
-                        + Add URL
-                      </button>
-                    </div>
-                  </div>
                 </div>
               </div>
 

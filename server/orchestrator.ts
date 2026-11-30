@@ -60,6 +60,7 @@ export type IdeChoice =
   | "custom";
 
 export type BrowserChoice =
+  | "none"
   | "chrome"
   | "chromium"
   | "brave"
@@ -1753,6 +1754,9 @@ export function testSshConnection(
 export function openInChrome(projectName: string, profileDir: string, urls: string[]) {
   const targetUrls = urls.filter((u) => u && u.trim().length > 0);
   const savedCfg = loadSavedConfigs()[projectName];
+  if (savedCfg?.browser === "none" || targetUrls.length === 0) {
+    return;
+  }
   const { bin, supportsProfiles, isCustomShell } = resolveBrowserConfig(
     savedCfg?.browser,
     savedCfg?.browserCustomCommand
@@ -2060,10 +2064,11 @@ export async function switchProject(projectName: string, overrideOptions?: Parti
     }
   }
 
-  const targetUrls =
-    cfg.urls && cfg.urls.length > 0 ? cfg.urls : project.detectedUrls || [];
+  const targetUrls = (
+    cfg.urls && cfg.urls.length > 0 ? cfg.urls : project.detectedUrls || []
+  ).filter((u) => u && u.trim().length > 0);
 
-  if (cfg.openChromeOnSwitch && targetUrls.length > 0) {
+  if (cfg.browser !== "none" && cfg.openChromeOnSwitch && targetUrls.length > 0) {
     await waitForProjectUrlsReady(project.name, targetUrls);
     openInChrome(project.name, cfg.chromeProfile || "Default", targetUrls);
   }
