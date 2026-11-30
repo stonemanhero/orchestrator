@@ -122,14 +122,11 @@ pub fn build_project_manage_widget(ctrl: &Rc<AppController>, proj: &ProjectInfo)
 
     let scroll = gtk4::ScrolledWindow::new();
     scroll.set_vexpand(true);
+    scroll.set_hexpand(true);
     scroll.set_policy(gtk4::PolicyType::Never, gtk4::PolicyType::Automatic);
 
-    let clamp = adw::Clamp::builder()
-        .maximum_size(1160)
-        .tightening_threshold(820)
-        .build();
-
     let container = gtk4::Box::new(gtk4::Orientation::Vertical, 14);
+    container.set_hexpand(true);
     container.set_margin_top(20);
     container.set_margin_bottom(28);
     container.set_margin_start(24);
@@ -168,7 +165,8 @@ pub fn build_project_manage_widget(ctrl: &Rc<AppController>, proj: &ProjectInfo)
 
     let icon_tile = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
     icon_tile.set_size_request(44, 44);
-    icon_tile.set_halign(gtk4::Align::Center);
+    icon_tile.set_hexpand(false);
+    icon_tile.set_halign(gtk4::Align::Start);
     icon_tile.set_valign(gtk4::Align::Center);
     icon_tile.add_css_class("icon-tile");
     if proj.is_running {
@@ -183,8 +181,7 @@ pub fn build_project_manage_widget(ctrl: &Rc<AppController>, proj: &ProjectInfo)
     };
     let tile_img = gtk4::Image::from_icon_name(tile_icon_name);
     tile_img.set_pixel_size(22);
-    tile_img.set_hexpand(true);
-    tile_img.set_vexpand(true);
+    tile_img.set_size_request(44, 44);
     tile_img.set_halign(gtk4::Align::Center);
     tile_img.set_valign(gtk4::Align::Center);
     icon_tile.append(&tile_img);
@@ -599,8 +596,7 @@ pub fn build_project_manage_widget(ctrl: &Rc<AppController>, proj: &ProjectInfo)
 
     container.append(&tab_content);
 
-    clamp.set_child(Some(&container));
-    scroll.set_child(Some(&clamp));
+    scroll.set_child(Some(&container));
     outer.append(&scroll);
     outer
 }

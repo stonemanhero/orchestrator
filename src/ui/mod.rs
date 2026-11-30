@@ -325,17 +325,20 @@ impl AppController {
         root_vbox.append(&content_box);
 
         // =====================================================================
-        // COLLAPSIBLE BOTTOM LOG DRAWER (Smooth GTK4 Revealer)
+        // COLLAPSIBLE BOTTOM LOG DRAWER (0px height when hidden)
         // =====================================================================
         let log_revealer = gtk4::Revealer::builder()
             .transition_type(gtk4::RevealerTransitionType::SlideUp)
             .transition_duration(180)
             .reveal_child(false)
+            .vexpand(false)
+            .visible(false)
             .build();
 
         let log_drawer = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
         log_drawer.add_css_class("log-drawer");
-        log_drawer.set_size_request(-1, 220);
+        log_drawer.set_vexpand(false);
+        log_drawer.set_size_request(-1, 240);
 
         let log_hdr = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
         log_hdr.add_css_class("log-drawer-header");
@@ -724,6 +727,7 @@ impl AppController {
             if w.log_toggle_btn.is_active() != show {
                 w.log_toggle_btn.set_active(show);
             }
+            w.log_revealer.set_visible(show);
             w.log_revealer.set_reveal_child(show);
         }
         if show {
@@ -1076,6 +1080,7 @@ impl AppController {
             w.refresh_btn.set_sensitive(true);
         }
 
+        w.log_revealer.set_visible(st.show_logs);
         w.log_revealer.set_reveal_child(st.show_logs);
     }
 
