@@ -12,6 +12,7 @@ import {
   Play,
   RefreshCw,
   Server,
+  SlidersHorizontal,
   Square,
   Star,
   StickyNote,
@@ -629,8 +630,17 @@ export function ProjectManageView({
           </div>
         </div>
 
+        {/* Visual Divider between Actions and Project Settings */}
+        <div className="pt-5 pb-1 flex items-center gap-3">
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-th-text-muted shrink-0">
+            <SlidersHorizontal className="w-3.5 h-3.5 text-th-highlight" />
+            <span>Project Settings</span>
+          </div>
+          <div className="flex-1 h-px bg-th-border" />
+        </div>
+
         {/* Section Tabs Bar */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 border-b border-th-border">
+        <div className="flex items-center gap-1 overflow-x-auto border-b border-th-border">
           {tabs.map((tab) => {
             const isActive = activeTab === tab.id;
             return (
@@ -638,16 +648,22 @@ export function ProjectManageView({
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`h-8 px-3.5 rounded-md text-xs font-medium flex items-center gap-2 whitespace-nowrap shrink-0 transition cursor-pointer ${
+                className={`relative px-4 py-2.5 text-xs font-medium flex items-center gap-2 whitespace-nowrap shrink-0 transition cursor-pointer rounded-t-md border-b-2 -mb-px ${
                   isActive
-                    ? "bg-th-accent/25 border border-th-accent text-th-highlight"
-                    : "bg-th-bg-panel hover:bg-th-bg-card border border-th-border text-th-text-muted hover:text-th-text-main"
+                    ? "bg-th-bg-panel border-th-highlight text-th-highlight"
+                    : "border-transparent text-th-text-muted hover:text-th-text-main hover:bg-th-bg-panel/60"
                 }`}
               >
                 {tab.icon}
                 <span>{tab.label}</span>
                 {tab.badge !== undefined && (
-                  <span className="px-1.5 py-0.2 rounded text-[10px] bg-th-bg-input border border-th-border text-th-text-muted">
+                  <span
+                    className={`px-1.5 py-0.5 rounded-full text-[10px] leading-none ${
+                      isActive
+                        ? "bg-th-accent/25 text-th-highlight border border-th-accent/60"
+                        : "bg-th-bg-input border border-th-border text-th-text-muted"
+                    }`}
+                  >
                     {tab.badge}
                   </span>
                 )}
