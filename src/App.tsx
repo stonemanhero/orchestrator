@@ -2534,7 +2534,7 @@ export default function App() {
                           }`}
                         >
                           <Code2 className="w-3.5 h-3.5 shrink-0" />
-                          <span>{proj.isPhpStormOpen ? "IDE Open" : projIde.shortLabel}</span>
+                          <span>IDE</span>
                         </button>
 
                         <button
@@ -2548,7 +2548,7 @@ export default function App() {
                           className="h-8 whitespace-nowrap shrink-0 px-2.5 rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-th-text-main text-xs font-medium flex items-center gap-1.5 transition cursor-pointer"
                         >
                           <Globe className="w-3.5 h-3.5 shrink-0 text-th-text-muted" />
-                          <span>{projBrowser.shortLabel}</span>
+                          <span>Browser</span>
                         </button>
 
                         <button
@@ -2684,11 +2684,7 @@ export default function App() {
                           }`}
                         >
                           <Code2 className="w-3.5 h-3.5 shrink-0" />
-                          <span>
-                            {selectedProject.isPhpStormOpen
-                              ? "IDE Open"
-                              : selectedProjIde.shortLabel}
-                          </span>
+                          <span>IDE</span>
                         </button>
 
                         <button
