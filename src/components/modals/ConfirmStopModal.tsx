@@ -28,7 +28,7 @@ export function ConfirmStopModal({
             <h3 className="text-sm font-bold text-white">Are you sure?</h3>
             {confirmAction.type === "stop-one" ? (
               <p className="text-xs text-th-text-muted leading-relaxed">
-                Stop all running Docker containers for{" "}
+                Stop all running containers and servers for{" "}
                 <span className="font-semibold text-white">
                   {confirmAction.project.name}
                 </span>
@@ -36,7 +36,7 @@ export function ConfirmStopModal({
               </p>
             ) : (
               <p className="text-xs text-th-text-muted leading-relaxed">
-                Stop all running Docker containers across{" "}
+                Stop all running containers and servers across{" "}
                 <span className="font-semibold text-white">
                   {confirmAction.projectNames.join(", ")}
                 </span>

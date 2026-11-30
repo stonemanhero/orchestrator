@@ -10,12 +10,13 @@ import type { RefObject } from "react";
 import { BTN_GREEN, BTN_RED, INPUT_BASE } from "../../constants/options";
 import type { ProjectInfo } from "../../types";
 
-export type FilterMode = "all" | "docker" | "running" | "favorites";
+export type FilterMode = "favorites" | "all" | "running" | "docker";
 
 export function HeaderBar({
   selectedProject,
   onClearSelection,
   isAnyBusy,
+  isActionPending,
   editingRoot,
   setEditingRoot,
   projectsRoot,
@@ -41,6 +42,7 @@ export function HeaderBar({
   selectedProject: ProjectInfo | null;
   onClearSelection: () => void;
   isAnyBusy: boolean;
+  isActionPending: (key: string) => boolean;
   editingRoot: boolean;
   setEditingRoot: (v: boolean) => void;
   projectsRoot: string;
@@ -63,9 +65,12 @@ export function HeaderBar({
   filterMode: FilterMode;
   setFilterMode: (m: FilterMode) => void;
 }) {
+  const isRefreshing = isActionPending("refresh");
+  const isSavingRoot = isActionPending("save-root");
+
   return (
     <header className="bg-th-bg-panel border-b border-th-border px-4 sm:px-5 py-3 flex flex-col gap-3 shrink-0">
-      {/* Top Row: App Title & Changeable Projects Directory + Active Docker Status */}
+      {/* Top Row: Projects Directory + Active Project Status + Log + Refresh */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2.5">
           {selectedProject ? (
@@ -75,11 +80,10 @@ export function HeaderBar({
               className="h-8 flex items-center gap-1.5 px-3 rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-xs font-medium text-th-text-main transition cursor-pointer"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Back to All Projects</span>
+              <span>Back to Projects</span>
             </button>
           ) : (
             <>
-              {/* Changeable Projects Folder Path */}
               {!editingRoot ? (
                 <button
                   onClick={() => {
@@ -110,15 +114,18 @@ export function HeaderBar({
                   />
                   <button
                     onClick={onSaveProjectsRoot}
-                    className={`h-8 px-2.5 rounded-md text-xs font-medium cursor-pointer ${BTN_GREEN}`}
+                    disabled={isSavingRoot}
+                    className={`h-8 px-2.5 rounded-md text-xs font-medium flex items-center gap-1.5 cursor-pointer ${BTN_GREEN}`}
                   >
-                    Save Folder
+                    {isSavingRoot && <RefreshCw className="w-3 h-3 animate-spin" />}
+                    <span>{isSavingRoot ? "Saving..." : "Save Folder"}</span>
                   </button>
                   <button
                     onClick={() => {
                       setEditingRoot(false);
                       setRootError(null);
                     }}
+                    disabled={isSavingRoot}
                     className="h-8 px-2.5 rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-xs text-th-text-muted cursor-pointer"
                   >
                     Cancel
@@ -132,32 +139,33 @@ export function HeaderBar({
           )}
         </div>
 
-        {/* Right side: Currently Running Docker Status + Task Logs Toggle + Refresh */}
+        {/* Right side: Active Project Status + Log Toggle + Refresh */}
         <div className="flex flex-wrap items-center gap-2">
           {runningProjects.length > 0 ? (
             <div className="h-8 flex items-center gap-2 px-3 rounded-md bg-th-accent/15 border border-th-accent text-xs">
               <span className="w-2 h-2 rounded-full bg-th-highlight" />
-              <span className="text-th-text-muted hidden sm:inline">Active Docker:</span>
+              <span className="text-th-text-muted">Active:</span>
               <span className="font-semibold text-th-highlight">
                 {runningProjects.map((p) => p.name).join(", ")}
               </span>
               <button
                 onClick={onRequestStopAllDocker}
                 disabled={isAnyBusy}
-                className={`ml-1.5 px-2 py-0.5 rounded text-[11px] font-medium transition cursor-pointer ${BTN_RED}`}
+                className={`ml-1.5 px-2 py-0.5 rounded text-[11px] font-medium flex items-center gap-1 transition cursor-pointer ${BTN_RED}`}
               >
-                {stoppingAll ? "Stopping..." : "Stop All"}
+                {stoppingAll && <RefreshCw className="w-3 h-3 animate-spin" />}
+                <span>{stoppingAll ? "Stopping..." : "Stop All"}</span>
               </button>
             </div>
           ) : (
             <div className="h-8 flex items-center px-3 rounded-md bg-th-bg-card border border-th-border text-xs text-th-text-muted">
-              No Docker running
+              No active project
             </div>
           )}
 
           <button
             onClick={onToggleLogsDrawer}
-            title="Show live terminal output from Docker Compose, WP-CLI, and npm run dev/build tasks"
+            title="Show live log output"
             className={`h-8 flex items-center gap-1.5 px-3 rounded-md text-xs font-medium transition cursor-pointer ${
               showLogsDrawer
                 ? BTN_GREEN
@@ -166,19 +174,24 @@ export function HeaderBar({
           >
             <Terminal className="w-3.5 h-3.5" />
             <span>
-              {activeProcessCount > 0
-                ? `Task Output (${activeProcessCount} running)`
-                : "Task Output"}
+              {activeProcessCount > 0 ? `Log (${activeProcessCount})` : "Log"}
             </span>
           </button>
 
           <button
             onClick={onRefresh}
-            disabled={isAnyBusy}
-            title="Refresh projects, PhpStorm windows & Docker status"
-            className="h-8 w-8 flex items-center justify-center rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-th-text-muted hover:text-th-text-main transition cursor-pointer"
+            disabled={isAnyBusy || isRefreshing}
+            title={isRefreshing ? "Refreshing..." : "Refresh projects & server status"}
+            className={`h-8 px-2.5 flex items-center justify-center gap-1.5 rounded-md border text-xs font-medium transition cursor-pointer ${
+              isRefreshing
+                ? "bg-th-accent/20 border-th-accent text-th-highlight"
+                : "bg-th-bg-card hover:bg-th-border border-th-border text-th-text-muted hover:text-th-text-main"
+            }`}
           >
-            <RefreshCw className="w-3.5 h-3.5" />
+            <RefreshCw
+              className={`w-3.5 h-3.5 ${isRefreshing ? "animate-spin" : ""}`}
+            />
+            {isRefreshing && <span>Refreshing...</span>}
           </button>
         </div>
       </div>
@@ -209,10 +222,10 @@ export function HeaderBar({
           <div className="flex items-center bg-th-bg-input p-1 rounded-md border border-th-border text-xs overflow-x-auto gap-1">
             {(
               [
+                { id: "favorites", label: "Favorites" },
                 { id: "all", label: "All" },
                 { id: "running", label: `Running (${runningProjects.length})` },
                 { id: "docker", label: "Docker" },
-                { id: "favorites", label: "Favorites" },
               ] as const
             ).map((f) => (
               <button

@@ -2,13 +2,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
-  AI_CACHE_PATH,
   CONFIG_DIR,
   CONFIG_PATH,
   DEFAULT_PROJECTS_ROOT,
   SETTINGS_PATH,
   type AppSettings,
-  type ProjectAiAnalysis,
   type ProjectConfig,
 } from "./types.ts";
 
@@ -17,9 +15,6 @@ let cachedSettingsMtime = 0;
 
 let cachedProjectConfigs: Record<string, ProjectConfig> | null = null;
 let cachedProjectConfigsMtime = 0;
-
-let cachedAiAnalyses: Record<string, ProjectAiAnalysis> | null = null;
-let cachedAiAnalysesMtime = 0;
 
 export function ensureConfigDir() {
   if (!fs.existsSync(CONFIG_DIR)) {
@@ -57,14 +52,6 @@ export function loadSettings(): AppSettings {
             openIdeOnSwitch: parsed.defaultStartup?.openIdeOnSwitch ?? true,
             openBrowserOnSwitch: parsed.defaultStartup?.openBrowserOnSwitch ?? true,
           },
-          ai: {
-            geminiApiKey:
-              typeof parsed.ai?.geminiApiKey === "string" ? parsed.ai.geminiApiKey : "",
-            geminiModel:
-              typeof parsed.ai?.geminiModel === "string" && parsed.ai.geminiModel.trim()
-                ? parsed.ai.geminiModel.trim()
-                : "gemini-2.5-flash",
-          },
           theme: parsed.theme && typeof parsed.theme === "object" ? parsed.theme : undefined,
           savedThemes: Array.isArray(parsed.savedThemes) ? parsed.savedThemes : [],
         };
@@ -88,10 +75,6 @@ export function loadSettings(): AppSettings {
       startDockerOnSwitch: true,
       openIdeOnSwitch: true,
       openBrowserOnSwitch: true,
-    },
-    ai: {
-      geminiApiKey: "",
-      geminiModel: "gemini-2.5-flash",
     },
     savedThemes: [],
   };
@@ -118,11 +101,6 @@ export function saveSettings(patch: Partial<AppSettings>): AppSettings {
       ? { ...(current.theme || {}), ...patch.theme }
       : current.theme;
 
-  const nextAi =
-    patch.ai !== undefined
-      ? { ...(current.ai || { geminiApiKey: "", geminiModel: "gemini-2.5-flash" }), ...patch.ai }
-      : current.ai || { geminiApiKey: "", geminiModel: "gemini-2.5-flash" };
-
   const nextSettings: AppSettings = {
     projectsRoot: resolvedRoot,
     ide: patch.ide !== undefined ? patch.ide : current.ide || "phpstorm",
@@ -144,7 +122,6 @@ export function saveSettings(patch: Partial<AppSettings>): AppSettings {
       patch.defaultStartup !== undefined
         ? { ...(current.defaultStartup || {}), ...patch.defaultStartup }
         : current.defaultStartup,
-    ai: nextAi,
     theme: nextTheme,
     savedThemes:
       patch.savedThemes !== undefined ? patch.savedThemes : current.savedThemes || [],
@@ -191,50 +168,5 @@ export function saveProjectConfig(projectName: string, config: ProjectConfig) {
     cachedProjectConfigsMtime = fs.statSync(CONFIG_PATH).mtimeMs;
   } catch {
     cachedProjectConfigsMtime = Date.now();
-  }
-}
-
-export function loadAiCache(): Record<string, ProjectAiAnalysis> {
-  ensureConfigDir();
-  try {
-    if (fs.existsSync(AI_CACHE_PATH)) {
-      const stat = fs.statSync(AI_CACHE_PATH);
-      if (cachedAiAnalyses && stat.mtimeMs === cachedAiAnalysesMtime) {
-        return cachedAiAnalyses;
-      }
-      const parsed = JSON.parse(fs.readFileSync(AI_CACHE_PATH, "utf-8"));
-      cachedAiAnalyses = parsed && typeof parsed === "object" ? parsed : {};
-      cachedAiAnalysesMtime = stat.mtimeMs;
-      return cachedAiAnalyses!;
-    }
-  } catch (e) {
-    console.error("Failed to load AI analysis cache:", e);
-  }
-  return {};
-}
-
-export function saveProjectAiAnalysis(projectName: string, analysis: ProjectAiAnalysis) {
-  ensureConfigDir();
-  const all = { ...loadAiCache() };
-  all[projectName] = analysis;
-  fs.writeFileSync(AI_CACHE_PATH, JSON.stringify(all, null, 2), "utf-8");
-  cachedAiAnalyses = all;
-  try {
-    cachedAiAnalysesMtime = fs.statSync(AI_CACHE_PATH).mtimeMs;
-  } catch {
-    cachedAiAnalysesMtime = Date.now();
-  }
-}
-
-export function clearProjectAiAnalysis(projectName: string) {
-  ensureConfigDir();
-  const all = { ...loadAiCache() };
-  delete all[projectName];
-  fs.writeFileSync(AI_CACHE_PATH, JSON.stringify(all, null, 2), "utf-8");
-  cachedAiAnalyses = all;
-  try {
-    cachedAiAnalysesMtime = fs.statSync(AI_CACHE_PATH).mtimeMs;
-  } catch {
-    cachedAiAnalysesMtime = Date.now();
   }
 }

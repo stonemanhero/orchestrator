@@ -3,7 +3,7 @@ export * from "./state.ts";
 export * from "./config.ts";
 export * from "./ide-browser.ts";
 export * from "./docker.ts";
+export * from "./servers.ts";
 export * from "./scanner.ts";
-export * from "./ai.ts";
 export * from "./launchers.ts";
 export * from "./router.ts";

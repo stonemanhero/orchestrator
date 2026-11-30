@@ -1,15 +1,18 @@
+import { RefreshCw } from "lucide-react";
 import { useEffect, useRef } from "react";
 import type { ActiveProcessInfo, LogEntry } from "../../types";
 
 export function LogsDrawer({
   logs,
   processes,
+  isActionPending,
   onKillProcess,
   onClearLogs,
   onHide,
 }: {
   logs: LogEntry[];
   processes: ActiveProcessInfo[];
+  isActionPending: (key: string) => boolean;
   onKillProcess: (processId: string) => void;
   onClearLogs: () => void;
   onHide: () => void;
@@ -24,47 +27,50 @@ export function LogsDrawer({
     logsEndRef.current?.scrollIntoView({ block: "end" });
   }, [logs]);
 
+  const clearing = isActionPending("clear-logs");
+
   return (
     <div className="h-56 bg-th-bg-input border-t border-th-border flex flex-col shrink-0">
       <div className="px-4 py-1.5 bg-th-bg-panel border-b border-th-border flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-semibold text-th-text-main">
-            Task & Docker Output Log
-          </span>
-          {processes.map((proc) => (
-            <span
-              key={proc.id}
-              className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-th-bg-card border border-th-border text-[11px]"
-            >
+          <span className="font-semibold text-th-text-main">Log</span>
+          {processes.map((proc) => {
+            const killing = isActionPending(`kill:${proc.id}`);
+            return (
               <span
-                className={`w-1.5 h-1.5 rounded-full ${
-                  proc.running ? "bg-th-highlight" : "bg-[#484f58]"
-                }`}
-              />
-              <span>
-                {proc.project}
-                {proc.workingDir && proc.workingDir !== "."
-                  ? ` (${proc.workingDir})`
-                  : ""}
-                : {proc.command}
+                key={proc.id}
+                className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-th-bg-card border border-th-border text-[11px]"
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    proc.running ? "bg-th-highlight" : "bg-[#484f58]"
+                  }`}
+                />
+                <span>
+                  {proc.project}: {proc.command}
+                </span>
+                {proc.running && (
+                  <button
+                    onClick={() => onKillProcess(proc.id)}
+                    disabled={killing}
+                    className="text-th-danger hover:underline ml-1 cursor-pointer inline-flex items-center gap-1"
+                  >
+                    {killing && <RefreshCw className="w-2.5 h-2.5 animate-spin" />}
+                    <span>{killing ? "Stopping..." : "Stop"}</span>
+                  </button>
+                )}
               </span>
-              {proc.running && (
-                <button
-                  onClick={() => onKillProcess(proc.id)}
-                  className="text-th-danger hover:underline ml-1 cursor-pointer"
-                >
-                  Stop
-                </button>
-              )}
-            </span>
-          ))}
+            );
+          })}
         </div>
         <div className="flex items-center gap-3">
           <button
             onClick={onClearLogs}
-            className="text-th-text-muted hover:text-white cursor-pointer"
+            disabled={clearing}
+            className="text-th-text-muted hover:text-white cursor-pointer inline-flex items-center gap-1"
           >
-            Clear
+            {clearing && <RefreshCw className="w-3 h-3 animate-spin" />}
+            <span>{clearing ? "Clearing..." : "Clear"}</span>
           </button>
           <button
             onClick={onHide}
@@ -79,9 +85,7 @@ export function LogsDrawer({
         className="flex-1 p-3 overflow-y-auto font-mono text-xs space-y-1"
       >
         {logs.length === 0 ? (
-          <div className="text-[#484f58]">
-            No output yet. When you run WP-CLI, npm run dev/build, or start/stop Docker, live output appears here.
-          </div>
+          <div className="text-[#484f58]">No log output yet.</div>
         ) : (
           logs.map((entry) => (
             <div key={entry.id} className="flex items-start gap-2">

@@ -1,16 +1,18 @@
-import { StickyNote, X } from "lucide-react";
+import { RefreshCw, StickyNote, X } from "lucide-react";
 import { BTN_GREEN } from "../../constants/options";
 
 export function NotesModal({
   projectName,
   notesDraft,
   setNotesDraft,
+  saving,
   onSave,
   onClose,
 }: {
   projectName: string;
   notesDraft: string;
   setNotesDraft: (val: string) => void;
+  saving?: boolean;
   onSave: () => void;
   onClose: () => void;
 }) {
@@ -70,6 +72,7 @@ export function NotesModal({
             <button
               type="button"
               onClick={onClose}
+              disabled={saving}
               className="h-8 px-3 rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-xs font-medium text-th-text-main transition cursor-pointer"
             >
               Cancel
@@ -77,9 +80,11 @@ export function NotesModal({
             <button
               type="button"
               onClick={onSave}
-              className={`h-8 px-3.5 rounded-md text-xs font-semibold transition cursor-pointer ${BTN_GREEN}`}
+              disabled={saving}
+              className={`h-8 px-3.5 rounded-md text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer ${BTN_GREEN}`}
             >
-              Save Notes
+              {saving && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
+              <span>{saving ? "Saving..." : "Save Notes"}</span>
             </button>
           </div>
         </div>

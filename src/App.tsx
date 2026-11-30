@@ -15,23 +15,22 @@ import { API_BASE, BROWSER_OPTIONS, IDE_OPTIONS } from "./constants/options";
 import { applyThemeToDocument, DEFAULT_THEME } from "./constants/themes";
 import type {
   ActiveProcessInfo,
-  AiSettings,
   BrowserChoice,
   BrowserOptionInfo,
   ChromeProfile,
   ConfirmAction,
-  CustomCommand,
   DefaultStartupSettings,
   IdeChoice,
   IdeOptionInfo,
   LogEntry,
-  ProjectAiAnalysis,
   ProjectConfig,
   ProjectInfo,
   SavedTheme,
   TerminalChoice,
   ThemeColors,
 } from "./types";
+
+const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export default function App() {
   const [projectsRoot, setProjectsRoot] = useState<string>("");
@@ -44,10 +43,11 @@ export default function App() {
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [processes, setProcesses] = useState<ActiveProcessInfo[]>([]);
   const [search, setSearch] = useState("");
-  const [filterMode, setFilterMode] = useState<FilterMode>("all");
+  const [filterMode, setFilterMode] = useState<FilterMode>("favorites");
   const [selectedName, setSelectedName] = useState<string | null>(null);
   const [busyProject, setBusyProject] = useState<string | null>(null);
   const [stoppingAll, setStoppingAll] = useState(false);
+  const [pendingActions, setPendingActions] = useState<Record<string, boolean>>({});
 
   // Confirmation modal state for Stop & Stop All
   const [confirmAction, setConfirmAction] = useState<ConfirmAction | null>(null);
@@ -73,13 +73,6 @@ export default function App() {
     openIdeOnSwitch: true,
     openBrowserOnSwitch: true,
   });
-  const [aiSettings, setAiSettings] = useState<AiSettings>({
-    geminiApiKey: "",
-    geminiModel: "gemini-2.5-flash",
-  });
-  const [analyzingProject, setAnalyzingProject] = useState<string | null>(null);
-  const [aiError, setAiError] = useState<string | null>(null);
-  const [aiAppliedProject, setAiAppliedProject] = useState<string | null>(null);
 
   // About modal & Logs drawer state
   const [showAboutModal, setShowAboutModal] = useState(false);
@@ -91,6 +84,30 @@ export default function App() {
   >({});
 
   const searchInputRef = useRef<HTMLInputElement>(null);
+
+  const isActionPending = (key: string) => Boolean(pendingActions[key]);
+
+  const runAction = async (
+    key: string,
+    fn: () => Promise<void> | void,
+    minMs = 350
+  ) => {
+    setPendingActions((prev) => ({ ...prev, [key]: true }));
+    const started = Date.now();
+    try {
+      await fn();
+    } finally {
+      const elapsed = Date.now() - started;
+      if (elapsed < minMs) {
+        await delay(minMs - elapsed);
+      }
+      setPendingActions((prev) => {
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
+    }
+  };
 
   useEffect(() => {
     applyThemeToDocument(themeColors);
@@ -123,31 +140,35 @@ export default function App() {
     saveThemeToServer(colors);
   };
 
-  const handleResetTheme = () => {
-    setThemeColors(DEFAULT_THEME);
-    applyThemeToDocument(DEFAULT_THEME);
-    saveThemeToServer(DEFAULT_THEME);
+  const handleResetTheme = async () => {
+    await runAction("reset-theme", async () => {
+      setThemeColors(DEFAULT_THEME);
+      applyThemeToDocument(DEFAULT_THEME);
+      await saveThemeToServer(DEFAULT_THEME);
+    });
   };
 
   const handleSaveNewCustomTheme = async (name: string) => {
     const trimmed = name.trim();
     if (!trimmed) return;
-    const item: SavedTheme = {
-      id: `theme-${Date.now()}`,
-      name: trimmed,
-      colors: { ...themeColors },
-    };
-    const nextList = [...savedThemes, item];
-    setSavedThemes(nextList);
-    try {
-      await fetch(`${API_BASE}/api/settings`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ savedThemes: nextList }),
-      });
-    } catch (e) {
-      console.error("Failed to save custom theme:", e);
-    }
+    await runAction("save-theme", async () => {
+      const item: SavedTheme = {
+        id: `theme-${Date.now()}`,
+        name: trimmed,
+        colors: { ...themeColors },
+      };
+      const nextList = [...savedThemes, item];
+      setSavedThemes(nextList);
+      try {
+        await fetch(`${API_BASE}/api/settings`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ savedThemes: nextList }),
+        });
+      } catch (e) {
+        console.error("Failed to save custom theme:", e);
+      }
+    });
   };
 
   const handleDeleteSavedTheme = async (id: string) => {
@@ -172,7 +193,6 @@ export default function App() {
     terminal?: TerminalChoice;
     terminalCustomCommand?: string;
     defaultStartup?: DefaultStartupSettings;
-    ai?: AiSettings;
   }) => {
     if (patch.ide !== undefined) setIdeChoice(patch.ide);
     if (patch.ideCustomCommand !== undefined) {
@@ -188,9 +208,6 @@ export default function App() {
     }
     if (patch.defaultStartup !== undefined) {
       setDefaultStartup((prev) => ({ ...prev, ...patch.defaultStartup }));
-    }
-    if (patch.ai !== undefined) {
-      setAiSettings((prev) => ({ ...prev, ...patch.ai }));
     }
     try {
       const res = await fetch(`${API_BASE}/api/settings`, {
@@ -275,13 +292,6 @@ export default function App() {
       if (data.settings?.defaultStartup) {
         setDefaultStartup((prev) => ({ ...prev, ...data.settings.defaultStartup }));
       }
-      if (data.settings?.ai) {
-        setAiSettings((prev) => ({
-          ...prev,
-          geminiApiKey: data.settings.ai.geminiApiKey ?? prev.geminiApiKey,
-          geminiModel: data.settings.ai.geminiModel || "gemini-2.5-flash",
-        }));
-      }
       if (Array.isArray(data.settings?.savedThemes)) {
         setSavedThemes(data.settings.savedThemes);
       }
@@ -297,6 +307,10 @@ export default function App() {
     } catch (e) {
       console.error("Bootstrap error:", e);
     }
+  };
+
+  const handleRefresh = async () => {
+    await runAction("refresh", () => fetchBootstrap(true), 400);
   };
 
   const fetchLogsOnly = async () => {
@@ -351,24 +365,26 @@ export default function App() {
 
   const handleSaveProjectsRoot = async () => {
     setRootError(null);
-    try {
-      const res = await fetch(`${API_BASE}/api/settings`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ projectsRoot: rootInput.trim() }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setRootError(data.error || "Invalid folder path");
-        return;
+    await runAction("save-root", async () => {
+      try {
+        const res = await fetch(`${API_BASE}/api/settings`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ projectsRoot: rootInput.trim() }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setRootError(data.error || "Invalid folder path");
+          return;
+        }
+        setProjectsRoot(data.settings.projectsRoot);
+        setRootInput(data.settings.projectsRoot);
+        setProjects(data.projects || []);
+        setEditingRoot(false);
+      } catch (e: any) {
+        setRootError(e.message || "Failed to update folder");
       }
-      setProjectsRoot(data.settings.projectsRoot);
-      setRootInput(data.settings.projectsRoot);
-      setProjects(data.projects || []);
-      setEditingRoot(false);
-    } catch (e: any) {
-      setRootError(e.message || "Failed to update folder");
-    }
+    });
   };
 
   const runningProjects = useMemo(
@@ -420,54 +436,83 @@ export default function App() {
 
   const updateProjectConfig = async (
     projectName: string,
+    patch: Partial<ProjectConfig>,
+    actionKey?: string
+  ) => {
+    const doUpdate = async () => {
+      const proj = projects.find((p) => p.name === projectName);
+      if (!proj) return;
+      const updatedConfig = { ...proj.config, ...patch };
+      const res = await fetch(`${API_BASE}/api/project/config`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ projectName, config: updatedConfig }),
+      });
+      const data = await res.json();
+      if (data.projects) setProjects(data.projects);
+    };
+
+    if (actionKey) {
+      await runAction(actionKey, doUpdate);
+    } else {
+      await doUpdate();
+    }
+  };
+
+  const handleToggleFavorite = async (
+    proj: ProjectInfo,
     patch: Partial<ProjectConfig>
   ) => {
-    const proj = projects.find((p) => p.name === projectName);
-    if (!proj) return;
-    const updatedConfig = { ...proj.config, ...patch };
-    const res = await fetch(`${API_BASE}/api/project/config`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ projectName, config: updatedConfig }),
-    });
-    const data = await res.json();
-    if (data.projects) setProjects(data.projects);
+    await updateProjectConfig(proj.name, patch, `favorite:${proj.name}`);
   };
 
   const handleSwitchProject = async (projectName: string) => {
     setBusyProject(projectName);
-    try {
-      const res = await fetch(`${API_BASE}/api/project/switch`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ projectName }),
-      });
-      const data = await res.json();
-      if (data.projects) setProjects(data.projects);
-    } finally {
-      setBusyProject(null);
-    }
+    await runAction(
+      `activate:${projectName}`,
+      async () => {
+        try {
+          const res = await fetch(`${API_BASE}/api/project/switch`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ projectName }),
+          });
+          const data = await res.json();
+          if (data.projects) setProjects(data.projects);
+        } finally {
+          setBusyProject(null);
+        }
+      },
+      300
+    );
   };
 
   const executeToggleDocker = async (proj: ProjectInfo) => {
     setBusyProject(proj.name);
-    try {
-      const endpoint = proj.isRunning
-        ? `${API_BASE}/api/docker/stop`
-        : `${API_BASE}/api/docker/start`;
-      const res = await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          projectName: proj.name,
-          stopOthers: !proj.isRunning && proj.config.stopOthersOnSwitch,
-        }),
-      });
-      const data = await res.json();
-      if (data.projects) setProjects(data.projects);
-    } finally {
-      setBusyProject(null);
-    }
+    const key = proj.isRunning ? `stop:${proj.name}` : `activate:${proj.name}`;
+    await runAction(
+      key,
+      async () => {
+        try {
+          const endpoint = proj.isRunning
+            ? `${API_BASE}/api/docker/stop`
+            : `${API_BASE}/api/docker/start`;
+          const res = await fetch(endpoint, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              projectName: proj.name,
+              stopOthers: !proj.isRunning && proj.config.stopOthersOnSwitch,
+            }),
+          });
+          const data = await res.json();
+          if (data.projects) setProjects(data.projects);
+        } finally {
+          setBusyProject(null);
+        }
+      },
+      300
+    );
   };
 
   const handleRequestStopDocker = (proj: ProjectInfo) => {
@@ -480,13 +525,21 @@ export default function App() {
 
   const executeStopAllDocker = async () => {
     setStoppingAll(true);
-    try {
-      const res = await fetch(`${API_BASE}/api/docker/stop-all`, { method: "POST" });
-      const data = await res.json();
-      if (data.projects) setProjects(data.projects);
-    } finally {
-      setStoppingAll(false);
-    }
+    await runAction(
+      "stop-all",
+      async () => {
+        try {
+          const res = await fetch(`${API_BASE}/api/docker/stop-all`, {
+            method: "POST",
+          });
+          const data = await res.json();
+          if (data.projects) setProjects(data.projects);
+        } finally {
+          setStoppingAll(false);
+        }
+      },
+      300
+    );
   };
 
   const handleRequestStopAllDocker = () => {
@@ -498,12 +551,13 @@ export default function App() {
   };
 
   const handleOpenPhpStorm = async (projectName: string) => {
-    await fetch(`${API_BASE}/api/open/phpstorm`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ projectName }),
+    await runAction(`ide:${projectName}`, async () => {
+      await fetch(`${API_BASE}/api/open/phpstorm`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ projectName }),
+      });
     });
-    setTimeout(fetchBootstrap, 1500);
   };
 
   const handleOpenChrome = async (proj: ProjectInfo, specificUrl?: string) => {
@@ -517,14 +571,20 @@ export default function App() {
     ).filter((u) => Boolean(u && u.trim().length > 0));
     if (urls.length === 0) return;
 
-    await fetch(`${API_BASE}/api/open/chrome`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        projectName: proj.name,
-        chromeProfile: proj.config.chromeProfile || "Default",
-        urls,
-      }),
+    const key = specificUrl
+      ? `browser:${proj.name}:${specificUrl}`
+      : `browser:${proj.name}`;
+
+    await runAction(key, async () => {
+      await fetch(`${API_BASE}/api/open/chrome`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          projectName: proj.name,
+          chromeProfile: proj.config.chromeProfile || "Default",
+          urls,
+        }),
+      });
     });
   };
 
@@ -533,22 +593,30 @@ export default function App() {
     service?: string,
     workingDir?: string
   ) => {
-    await fetch(`${API_BASE}/api/open/terminal`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ projectName, service, workingDir }),
+    const key = service
+      ? `terminal:${projectName}:${service}`
+      : `terminal:${projectName}`;
+    await runAction(key, async () => {
+      await fetch(`${API_BASE}/api/open/terminal`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ projectName, service, workingDir }),
+      });
     });
   };
 
   const handleOpenSsh = async (
     projectName: string,
-    ssh: { command: string; password?: string; label?: string }
+    ssh: { command: string; password?: string; label?: string },
+    actionKey?: string
   ) => {
     if (!ssh.command || !ssh.command.trim()) return;
-    await fetch(`${API_BASE}/api/open/ssh`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ projectName, ssh }),
+    await runAction(actionKey || `ssh-open:${projectName}`, async () => {
+      await fetch(`${API_BASE}/api/open/ssh`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ projectName, ssh }),
+      });
     });
   };
 
@@ -597,48 +665,59 @@ export default function App() {
     }
   };
 
-  const handleRunCommand = async (projectName: string, command: CustomCommand) => {
-    await fetch(`${API_BASE}/api/command/run`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ projectName, command }),
+  const handleRunDockerCommand = async (
+    projectName: string,
+    service: string,
+    command: string
+  ) => {
+    await runAction(`docker-cmd:${projectName}:${service}`, async () => {
+      await fetch(`${API_BASE}/api/docker/run-command`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ projectName, service, command }),
+      });
+      setShowLogsDrawer(true);
     });
-    setShowLogsDrawer(true);
   };
 
   const handleKillProcess = async (processId: string) => {
-    await fetch(`${API_BASE}/api/command/kill`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ processId }),
+    await runAction(`kill:${processId}`, async () => {
+      const res = await fetch(`${API_BASE}/api/command/kill`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ processId }),
+      });
+      const data = await res.json();
+      if (data.processes) setProcesses(data.processes);
+      if (data.projects) setProjects(data.projects);
     });
   };
 
+  /**
+   * Activate / Stop strictly represents whether Docker or a project server can be started / stopped.
+   */
   const projectCanActivate = (proj: ProjectInfo): boolean => {
-    const hasWeb = projectHasWeb(proj);
-    const autoCmds = (proj.config.commands || []).filter((c) => c.autoRunOnSwitch);
-    if (proj.hasDockerCompose && proj.config.startDockerOnSwitch && !proj.isRunning) {
-      return true;
-    }
-    if (proj.config.openPhpStormOnSwitch && !proj.isPhpStormOpen) {
-      return true;
-    }
-    if (hasWeb && proj.config.openChromeOnSwitch) {
-      return true;
-    }
-    if (autoCmds.length > 0) {
-      return true;
-    }
-    return false;
+    const canStartDocker =
+      proj.hasDockerCompose && Boolean(proj.config.startDockerOnSwitch);
+    const hasServerCmd = Boolean(proj.config.serverCommand?.trim());
+    return canStartDocker || hasServerCmd;
   };
 
   const getSwitchSummary = (proj: ProjectInfo): string => {
     const projIde = getProjectIdeInfo(proj);
     const projBrowser = getProjectBrowserInfo(proj);
     const hasWeb = projectHasWeb(proj);
+    const hasServerCmd = Boolean(proj.config.serverCommand?.trim());
+    const canStartDocker =
+      proj.hasDockerCompose && Boolean(proj.config.startDockerOnSwitch);
+
+    if (!canStartDocker && !hasServerCmd) {
+      return "No Docker or server configured (configure a Server Start Command in Manage → Startup & Server)";
+    }
+
     const steps: string[] = [];
     const otherRunning = runningProjects
-      .filter((r) => r.name !== proj.name)
+      .filter((r) => r.name !== proj.name && r.runningContainers.length > 0)
       .map((r) => r.name);
 
     if (
@@ -648,10 +727,13 @@ export default function App() {
     ) {
       steps.push(`Stop ${otherRunning.join(", ")}`);
     }
-    if (proj.hasDockerCompose && proj.config.startDockerOnSwitch && !proj.isRunning) {
+    if (canStartDocker && proj.runningContainers.length === 0) {
       steps.push("Start Docker");
     }
-    if (proj.config.openPhpStormOnSwitch && !proj.isPhpStormOpen) {
+    if (hasServerCmd && (proj.runningServers?.length || 0) === 0) {
+      steps.push(`Start Server (${proj.config.serverCommand!.trim()})`);
+    }
+    if (proj.config.openPhpStormOnSwitch) {
       steps.push(`Open ${projIde.shortLabel}`);
     }
     if (hasWeb && proj.config.openChromeOnSwitch) {
@@ -664,16 +746,7 @@ export default function App() {
           : `Open ${projBrowser.shortLabel}`
       );
     }
-    const autoCmds = (proj.config.commands || []).filter((c) => c.autoRunOnSwitch);
-    if (autoCmds.length > 0) {
-      steps.push(`Run ${autoCmds.length} task(s)`);
-    }
-    if (steps.length > 0) {
-      return steps.join(" → ");
-    }
-    return proj.isPhpStormOpen
-      ? `Already open in ${projIde.shortLabel} (no Docker or Browser configured)`
-      : "No startup actions configured";
+    return steps.join(" → ");
   };
 
   const handleOpenNotesModal = (proj: ProjectInfo) => {
@@ -683,112 +756,16 @@ export default function App() {
 
   const handleSaveNotes = async () => {
     if (!notesModalProject) return;
-    await updateProjectConfig(notesModalProject, { notes: notesDraft });
+    await updateProjectConfig(
+      notesModalProject,
+      { notes: notesDraft },
+      "notes-save"
+    );
     setNotesModalProject(null);
-  };
-
-  const handleAnalyzeProject = async (projectName: string) => {
-    setAnalyzingProject(projectName);
-    setAiError(null);
-    setAiAppliedProject(null);
-    try {
-      const res = await fetch(`${API_BASE}/api/ai/analyze`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ projectName }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.ok) {
-        setAiError(data.error || "Failed to analyze project with Gemini.");
-        return;
-      }
-      if (data.projects) setProjects(data.projects);
-    } catch (e: any) {
-      setAiError(e?.message || "Failed to reach server for AI analysis.");
-    } finally {
-      setAnalyzingProject(null);
-    }
-  };
-
-  const handleClearAiAnalysis = async (projectName: string) => {
-    setAiError(null);
-    setAiAppliedProject(null);
-    try {
-      const res = await fetch(`${API_BASE}/api/ai/clear`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ projectName }),
-      });
-      const data = await res.json();
-      if (data.projects) setProjects(data.projects);
-    } catch (e) {
-      console.error("Failed to clear AI analysis:", e);
-    }
-  };
-
-  const handleApplyAiRecommendations = async (
-    project: ProjectInfo,
-    analysis: ProjectAiAnalysis
-  ) => {
-    const rec = analysis.recommendedConfig;
-    const existingCommands = project.config.commands || [];
-    const mergedCommands: CustomCommand[] = [...existingCommands];
-
-    for (const recCmd of rec.commands || []) {
-      const matchIdx = mergedCommands.findIndex(
-        (c) =>
-          c.command.trim() === recCmd.command.trim() &&
-          (c.workingDir || ".") === (recCmd.workingDir || ".")
-      );
-      if (matchIdx >= 0) {
-        mergedCommands[matchIdx] = {
-          ...mergedCommands[matchIdx],
-          autoRunOnSwitch: recCmd.autoRunOnSwitch,
-        };
-      } else {
-        mergedCommands.push({
-          id: `ai-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          label: recCmd.label,
-          target: recCmd.target,
-          service: recCmd.service,
-          workingDir: recCmd.workingDir || ".",
-          command: recCmd.command,
-          autoRunOnSwitch: recCmd.autoRunOnSwitch,
-        });
-      }
-    }
-
-    const patch: Partial<ProjectConfig> = {
-      ide: rec.ide || project.config.ide,
-      browser: rec.needsBrowser ? rec.browser || "default" : "none",
-      urls: rec.needsBrowser
-        ? rec.urls && rec.urls.length > 0
-          ? rec.urls
-          : project.config.urls
-        : [],
-      startDockerOnSwitch: project.hasDockerCompose
-        ? Boolean(rec.startDockerOnSwitch)
-        : false,
-      stopOthersOnSwitch: project.hasDockerCompose
-        ? Boolean(rec.stopOthersOnSwitch)
-        : false,
-      openPhpStormOnSwitch: Boolean(rec.openPhpStormOnSwitch ?? true),
-      openChromeOnSwitch: rec.needsBrowser
-        ? Boolean(rec.openChromeOnSwitch ?? true)
-        : false,
-      commands: mergedCommands,
-    };
-
-    await updateProjectConfig(project.name, patch);
-    setAiAppliedProject(project.name);
-    setTimeout(() => {
-      setAiAppliedProject((prev) => (prev === project.name ? null : prev));
-    }, 3000);
   };
 
   const activeProcessCount = processes.filter((p) => p.running).length;
   const isAnyBusy = Boolean(busyProject) || stoppingAll;
-  const hasGeminiApiKey = Boolean(aiSettings.geminiApiKey?.trim());
 
   return (
     <div className="h-screen w-screen flex flex-col bg-th-bg-app text-th-text-main select-none overflow-hidden relative">
@@ -816,14 +793,13 @@ export default function App() {
           terminalCustomCommand={terminalCustomCommand}
           setTerminalCustomCommand={setTerminalCustomCommand}
           defaultStartup={defaultStartup}
-          aiSettings={aiSettings}
-          setAiSettings={setAiSettings}
           onSaveGlobalSettings={handleSaveGlobalSettings}
           projectsRoot={projectsRoot}
           rootInput={rootInput}
           setRootInput={setRootInput}
           rootError={rootError}
           onSaveProjectsRoot={handleSaveProjectsRoot}
+          isActionPending={isActionPending}
           onClose={() => setShowSettingsModal(false)}
         />
       )}
@@ -834,6 +810,7 @@ export default function App() {
           projectName={notesModalProject}
           notesDraft={notesDraft}
           setNotesDraft={setNotesDraft}
+          saving={isActionPending("notes-save")}
           onSave={handleSaveNotes}
           onClose={() => setNotesModalProject(null)}
         />
@@ -875,11 +852,9 @@ export default function App() {
       {/* TOP BAR: Active Environment Banner + Search + Filters */}
       <HeaderBar
         selectedProject={selectedProject}
-        onClearSelection={() => {
-          setSelectedName(null);
-          setAiError(null);
-        }}
+        onClearSelection={() => setSelectedName(null)}
         isAnyBusy={isAnyBusy}
+        isActionPending={isActionPending}
         editingRoot={editingRoot}
         setEditingRoot={setEditingRoot}
         projectsRoot={projectsRoot}
@@ -895,7 +870,7 @@ export default function App() {
         showLogsDrawer={showLogsDrawer}
         onToggleLogsDrawer={() => setShowLogsDrawer((prev) => !prev)}
         activeProcessCount={activeProcessCount}
-        onRefresh={() => fetchBootstrap(true)}
+        onRefresh={handleRefresh}
         search={search}
         setSearch={setSearch}
         searchInputRef={searchInputRef}
@@ -909,19 +884,19 @@ export default function App() {
           <ProjectListView
             filteredProjects={filteredProjects}
             search={search}
+            filterMode={filterMode}
+            onSetFilterMode={setFilterMode}
             busyProject={busyProject}
             isAnyBusy={isAnyBusy}
+            isActionPending={isActionPending}
             chromeProfiles={chromeProfiles}
             getProjectIdeInfo={getProjectIdeInfo}
             getProjectBrowserInfo={getProjectBrowserInfo}
             projectHasWeb={projectHasWeb}
             projectCanActivate={projectCanActivate}
             getSwitchSummary={getSwitchSummary}
-            onSelectProject={(name) => {
-              setSelectedName(name);
-              setAiError(null);
-            }}
-            onUpdateProjectConfig={updateProjectConfig}
+            onSelectProject={(name) => setSelectedName(name)}
+            onToggleFavorite={handleToggleFavorite}
             onSwitchProject={handleSwitchProject}
             onRequestStopDocker={handleRequestStopDocker}
             onOpenPhpStorm={handleOpenPhpStorm}
@@ -933,6 +908,7 @@ export default function App() {
             selectedProject={selectedProject}
             busyProject={busyProject}
             isAnyBusy={isAnyBusy}
+            isActionPending={isActionPending}
             currentIdeInfo={currentIdeInfo}
             currentBrowserInfo={currentBrowserInfo}
             selectedProjIde={getProjectIdeInfo(selectedProject)}
@@ -940,10 +916,6 @@ export default function App() {
             selectedHasWeb={projectHasWeb(selectedProject)}
             selectedCanActivate={projectCanActivate(selectedProject)}
             chromeProfiles={chromeProfiles}
-            hasGeminiApiKey={hasGeminiApiKey}
-            analyzingProject={analyzingProject}
-            aiError={aiError}
-            aiAppliedProject={aiAppliedProject}
             getSwitchSummary={getSwitchSummary}
             onUpdateProjectConfig={updateProjectConfig}
             onSwitchProject={handleSwitchProject}
@@ -956,27 +928,23 @@ export default function App() {
             onTestSsh={handleTestSsh}
             sshTestStatus={sshTestStatus}
             setSshTestStatus={setSshTestStatus}
-            onRunCommand={handleRunCommand}
-            onAnalyzeProject={handleAnalyzeProject}
-            onClearAiAnalysis={handleClearAiAnalysis}
-            onApplyAiRecommendations={handleApplyAiRecommendations}
-            onOpenAiSettings={() => {
-              setSettingsTab("ai");
-              setShowSettingsModal(true);
-            }}
+            onRunDockerCommand={handleRunDockerCommand}
           />
         )}
 
-        {/* COLLAPSIBLE BOTTOM TASK OUTPUT DRAWER */}
+        {/* COLLAPSIBLE BOTTOM LOG DRAWER */}
         {showLogsDrawer && (
           <LogsDrawer
             logs={logs}
             processes={processes}
+            isActionPending={isActionPending}
             onKillProcess={handleKillProcess}
-            onClearLogs={async () => {
-              await fetch(`${API_BASE}/api/logs/clear`, { method: "POST" });
-              setLogs([]);
-            }}
+            onClearLogs={() =>
+              runAction("clear-logs", async () => {
+                await fetch(`${API_BASE}/api/logs/clear`, { method: "POST" });
+                setLogs([]);
+              })
+            }
             onHide={() => setShowLogsDrawer(false)}
           />
         )}

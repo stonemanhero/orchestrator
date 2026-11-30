@@ -49,13 +49,6 @@ export const TERMINAL_OPTIONS: {
   { value: "custom", label: "Custom Terminal Command..." },
 ];
 
-export const GEMINI_MODEL_OPTIONS: { value: string; label: string }[] = [
-  { value: "gemini-2.5-flash", label: "Gemini 2.5 Flash (Recommended — Fast & Smart)" },
-  { value: "gemini-2.5-pro", label: "Gemini 2.5 Pro (Deepest Analysis)" },
-  { value: "gemini-2.5-flash-lite", label: "Gemini 2.5 Flash-Lite (Ultra Fast)" },
-  { value: "gemini-2.0-flash", label: "Gemini 2.0 Flash" },
-];
-
 export const API_BASE =
   typeof window !== "undefined" && window.location.port !== "1420"
     ? "http://127.0.0.1:1420"

@@ -5,7 +5,6 @@ export const DEFAULT_PROJECTS_ROOT = path.join(os.homedir(), "Projects");
 export const CONFIG_DIR = path.join(os.homedir(), ".config", "orchestrator");
 export const CONFIG_PATH = path.join(CONFIG_DIR, "projects.json");
 export const SETTINGS_PATH = path.join(CONFIG_DIR, "settings.json");
-export const AI_CACHE_PATH = path.join(CONFIG_DIR, "ai-cache.json");
 export const CHROME_LOCAL_STATE = path.join(
   os.homedir(),
   ".config",
@@ -85,11 +84,6 @@ export interface DefaultStartupSettings {
   openBrowserOnSwitch: boolean;
 }
 
-export interface AiSettings {
-  geminiApiKey?: string;
-  geminiModel?: string;
-}
-
 export interface AppSettings {
   projectsRoot: string;
   ide?: IdeChoice;
@@ -99,52 +93,8 @@ export interface AppSettings {
   terminal?: TerminalChoice;
   terminalCustomCommand?: string;
   defaultStartup?: DefaultStartupSettings;
-  ai?: AiSettings;
   theme?: Partial<ThemeColors>;
   savedThemes?: SavedTheme[];
-}
-
-export interface CustomCommand {
-  id: string;
-  label: string;
-  target: "container" | "host";
-  service?: string;
-  /** Relative folder inside project (e.g. "." or "wp-content/themes/my-theme") */
-  workingDir?: string;
-  command: string;
-  autoRunOnSwitch?: boolean;
-}
-
-export interface ProjectAiRecommendedCommand {
-  label: string;
-  target: "container" | "host";
-  service?: string;
-  workingDir: string;
-  command: string;
-  autoRunOnSwitch: boolean;
-  reason?: string;
-}
-
-export interface ProjectAiAnalysis {
-  analyzedAt: number;
-  model: string;
-  projectType: string;
-  summary: string;
-  techStack: string[];
-  usageSteps: string[];
-  openRecommendations: string[];
-  closeRecommendations: string[];
-  recommendedConfig: {
-    needsBrowser: boolean;
-    browser?: BrowserChoice | "default";
-    ide?: IdeChoice | "default";
-    urls?: string[];
-    startDockerOnSwitch?: boolean;
-    stopOthersOnSwitch?: boolean;
-    openPhpStormOnSwitch?: boolean;
-    openChromeOnSwitch?: boolean;
-    commands?: ProjectAiRecommendedCommand[];
-  };
 }
 
 export interface SshSessionConfig {
@@ -163,13 +113,14 @@ export interface ProjectConfig {
   ideCustomCommand?: string;
   browser?: BrowserChoice | "default";
   browserCustomCommand?: string;
+  /** Optional local server start command for non-Docker or hybrid projects (e.g. "npm run dev") */
+  serverCommand?: string;
   stopOthersOnSwitch?: boolean;
   startDockerOnSwitch?: boolean;
   openPhpStormOnSwitch?: boolean;
   openChromeOnSwitch?: boolean;
   chromeProfile?: string;
   urls?: string[];
-  commands?: CustomCommand[];
   sshSessions?: SshSessionConfig[];
   lastOpenedAt?: number;
 }
@@ -185,9 +136,13 @@ export interface RunningContainer {
   workingDir: string;
 }
 
-export interface PackageJsonLocation {
-  relDir: string; // "." or "wp-content/themes/foo"
-  scripts: Record<string, string>;
+export interface RunningServer {
+  pid: number;
+  name: string;
+  port?: number;
+  command: string;
+  managed: boolean;
+  processId?: string;
 }
 
 export interface ProjectInfo {
@@ -197,13 +152,11 @@ export interface ProjectInfo {
   hasDockerCompose: boolean;
   composeFile: string | null;
   composeServices: string[];
-  packageJsonLocations: PackageJsonLocation[];
   detectedUrls: string[];
   runningContainers: RunningContainer[];
+  runningServers: RunningServer[];
   isRunning: boolean;
-  isPhpStormOpen: boolean;
   config: ProjectConfig;
-  aiAnalysis: ProjectAiAnalysis | null;
 }
 
 export interface ChromeProfile {

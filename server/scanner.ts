@@ -1,14 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
-import { getProjectsRoot, loadAiCache, loadSavedConfigs, loadSettings } from "./config.ts";
+import { getProjectsRoot, loadSavedConfigs, loadSettings } from "./config.ts";
 import { getRunningContainers } from "./docker.ts";
-import { getOpenPhpStormProjectPaths, invalidateIdeLogCache } from "./ide-browser.ts";
-import type {
-  CustomCommand,
-  PackageJsonLocation,
-  ProjectConfig,
-  ProjectInfo,
-} from "./types.ts";
+import { getRunningProjectServers } from "./servers.ts";
+import type { ProjectConfig, ProjectInfo } from "./types.ts";
 
 function parseEnvFile(envPath: string): Record<string, string> {
   const res: Record<string, string> = {};
@@ -69,62 +64,6 @@ function parseComposeServices(composePath: string): string[] {
     // ignore
   }
   return services;
-}
-
-/**
- * Finds package.json in root, wp-content/themes/*, wp-content/plugins/*, apps/*, packages/*, Modules/*
- */
-function findPackageJsonLocations(projectPath: string): PackageJsonLocation[] {
-  const locations: PackageJsonLocation[] = [];
-
-  const readPkg = (relDir: string) => {
-    const full = relDir === "." ? path.join(projectPath, "package.json") : path.join(projectPath, relDir, "package.json");
-    try {
-      if (fs.existsSync(full)) {
-        const pkg = JSON.parse(fs.readFileSync(full, "utf-8"));
-        locations.push({
-          relDir,
-          scripts: pkg.scripts || {},
-        });
-      }
-    } catch {
-      // ignore
-    }
-  };
-
-  readPkg(".");
-
-  const parentDirs = [
-    "wp-content/themes",
-    "wp-content/plugins",
-    "src/wp-content/themes",
-    "public/wp-content/themes",
-    "apps",
-    "packages",
-    "Modules",
-    "frontend",
-    "client",
-  ];
-
-  for (const parentRel of parentDirs) {
-    const fullParent = path.join(projectPath, parentRel);
-    try {
-      if (!fs.existsSync(fullParent) || !fs.statSync(fullParent).isDirectory()) continue;
-      if (fs.existsSync(path.join(fullParent, "package.json"))) {
-        readPkg(parentRel);
-      }
-      const children = fs.readdirSync(fullParent, { withFileTypes: true });
-      for (const child of children) {
-        if (child.isDirectory() && !child.name.startsWith(".")) {
-          readPkg(path.join(parentRel, child.name));
-        }
-      }
-    } catch {
-      // ignore
-    }
-  }
-
-  return locations;
 }
 
 function detectUrlsForProject(
@@ -189,61 +128,9 @@ function detectUrlsForProject(
 function buildDefaultConfig(
   _name: string,
   hasDockerCompose: boolean,
-  composeServices: string[],
-  packageJsonLocations: PackageJsonLocation[],
   detectedUrls: string[],
   existing?: ProjectConfig
 ): ProjectConfig {
-  const defaultCommands: CustomCommand[] = [];
-
-  const primaryService =
-    composeServices.find((s) =>
-      ["laravel.test", "app", "wordpress", "web", "node", "frontend"].includes(s)
-    ) ||
-    composeServices.find(
-      (s) =>
-        !["db", "mysql", "mariadb", "postgres", "redis", "phpmyadmin", "mailhog", "wpcli"].includes(
-          s
-        )
-    ) ||
-    composeServices[0];
-
-  for (const loc of packageJsonLocations) {
-    const dirLabel = loc.relDir === "." ? "root" : loc.relDir;
-    const scripts = loc.scripts;
-
-    for (const scriptName of ["dev", "watch", "build"]) {
-      if (!scripts[scriptName]) continue;
-      defaultCommands.push({
-        id: `npm-${scriptName}-host-${loc.relDir.replace(/[^a-z0-9]/gi, "-")}`,
-        label: `npm run ${scriptName} (${dirLabel})`,
-        target: "host",
-        workingDir: loc.relDir,
-        command: `npm run ${scriptName}`,
-        autoRunOnSwitch: false,
-      });
-
-      if (
-        hasDockerCompose &&
-        primaryService &&
-        loc.relDir === "." &&
-        (primaryService.includes("laravel") ||
-          primaryService === "app" ||
-          primaryService.includes("local"))
-      ) {
-        defaultCommands.push({
-          id: `npm-${scriptName}-container`,
-          label: `Container (${primaryService}): npm run ${scriptName}`,
-          target: "container",
-          service: primaryService,
-          workingDir: ".",
-          command: `npm run ${scriptName}`,
-          autoRunOnSwitch: false,
-        });
-      }
-    }
-  }
-
   const settings = loadSettings();
   const defStart = settings.defaultStartup || {};
 
@@ -254,6 +141,7 @@ function buildDefaultConfig(
     ideCustomCommand: existing?.ideCustomCommand ?? "",
     browser: existing?.browser,
     browserCustomCommand: existing?.browserCustomCommand ?? "",
+    serverCommand: existing?.serverCommand ?? "",
     stopOthersOnSwitch:
       existing?.stopOthersOnSwitch ??
       (hasDockerCompose && (defStart.stopOthersOnSwitch ?? true)),
@@ -267,10 +155,6 @@ function buildDefaultConfig(
       (defStart.openBrowserOnSwitch !== false && detectedUrls.length > 0),
     chromeProfile: existing?.chromeProfile ?? "Default",
     urls: existing?.urls ?? detectedUrls,
-    commands:
-      existing?.commands && existing.commands.length > 0
-        ? existing.commands
-        : defaultCommands,
     sshSessions: existing?.sshSessions ?? [],
     lastOpenedAt: existing?.lastOpenedAt ?? 0,
   };
@@ -295,7 +179,6 @@ interface CachedProjectStaticMeta {
   composeFile: string | null;
   hasDockerCompose: boolean;
   composeServices: string[];
-  packageJsonLocations: PackageJsonLocation[];
   detectedUrls: string[];
 }
 
@@ -311,23 +194,27 @@ export function invalidateProjectStaticCache(projectPath?: string) {
   lastFullScanResult = null;
 }
 
+export function invalidateScanCache() {
+  lastFullScanResult = null;
+}
+
 export async function scanProjects(forceRefresh = false): Promise<ProjectInfo[]> {
   const projectsRoot = getProjectsRoot();
   if (forceRefresh) {
     invalidateProjectStaticCache();
-    invalidateIdeLogCache();
   } else if (
     lastFullScanResult &&
     lastFullScanResult.root === projectsRoot &&
-    Date.now() - lastFullScanResult.ts < 2000
+    Date.now() - lastFullScanResult.ts < 1500
   ) {
     return lastFullScanResult.projects;
   }
 
   const savedConfigs = loadSavedConfigs();
-  const aiCache = loadAiCache();
-  const runningContainers = await getRunningContainers();
-  const openPhpStormPaths = getOpenPhpStormProjectPaths(projectsRoot);
+  const [runningContainers, runningServersMap] = await Promise.all([
+    getRunningContainers(),
+    getRunningProjectServers(projectsRoot),
+  ]);
 
   let entries: fs.Dirent[] = [];
   try {
@@ -378,7 +265,6 @@ export async function scanProjects(forceRefresh = false): Promise<ProjectInfo[]>
       }
 
       const env = parseEnvFile(path.join(projectPath, ".env"));
-      const packageJsonLocations = findPackageJsonLocations(projectPath);
       const detectedUrls = detectUrlsForProject(
         entry.name,
         projectPath,
@@ -394,7 +280,6 @@ export async function scanProjects(forceRefresh = false): Promise<ProjectInfo[]>
         composeFile,
         hasDockerCompose,
         composeServices,
-        packageJsonLocations,
         detectedUrls,
       };
       projectStaticMetaCache.set(projectPath, staticMeta);
@@ -408,11 +293,11 @@ export async function scanProjects(forceRefresh = false): Promise<ProjectInfo[]>
         c.name.toLowerCase().startsWith(entry.name.toLowerCase() + "-")
     );
 
+    const projectServers = runningServersMap.get(entry.name) || [];
+
     const config = buildDefaultConfig(
       entry.name,
       staticMeta.hasDockerCompose,
-      staticMeta.composeServices,
-      staticMeta.packageJsonLocations,
       staticMeta.detectedUrls,
       savedConfigs[entry.name]
     );
@@ -424,13 +309,11 @@ export async function scanProjects(forceRefresh = false): Promise<ProjectInfo[]>
       hasDockerCompose: staticMeta.hasDockerCompose,
       composeFile: staticMeta.composeFile,
       composeServices: staticMeta.composeServices,
-      packageJsonLocations: staticMeta.packageJsonLocations,
       detectedUrls: staticMeta.detectedUrls,
       runningContainers: projectContainers,
-      isRunning: projectContainers.length > 0,
-      isPhpStormOpen: openPhpStormPaths.has(path.resolve(projectPath)),
+      runningServers: projectServers,
+      isRunning: projectContainers.length > 0 || projectServers.length > 0,
       config,
-      aiAnalysis: aiCache[entry.name] || null,
     });
   }
 

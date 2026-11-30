@@ -1,26 +1,19 @@
 import {
   Code2,
-  ExternalLink,
-  Eye,
-  EyeOff,
   FolderOpen,
   Globe,
   Palette,
   RefreshCw,
   RotateCcw,
   Settings,
-  ShieldCheck,
-  Sparkles,
   Terminal,
   Trash2,
   X,
 } from "lucide-react";
 import { useState } from "react";
 import {
-  API_BASE,
   BROWSER_OPTIONS,
   BTN_GREEN,
-  GEMINI_MODEL_OPTIONS,
   IDE_OPTIONS,
   INPUT_BASE,
   TERMINAL_OPTIONS,
@@ -32,7 +25,6 @@ import {
   THEME_COLOR_FIELDS,
 } from "../../constants/themes";
 import type {
-  AiSettings,
   BrowserChoice,
   BrowserOptionInfo,
   DefaultStartupSettings,
@@ -44,7 +36,7 @@ import type {
 } from "../../types";
 import { CustomSelect } from "../ui/CustomSelect";
 
-export type SettingsTab = "appearance" | "defaults" | "workspace" | "ai";
+export type SettingsTab = "appearance" | "defaults" | "workspace";
 
 export function SettingsModal({
   settingsTab,
@@ -68,14 +60,13 @@ export function SettingsModal({
   terminalCustomCommand,
   setTerminalCustomCommand,
   defaultStartup,
-  aiSettings,
-  setAiSettings,
   onSaveGlobalSettings,
   projectsRoot,
   rootInput,
   setRootInput,
   rootError,
   onSaveProjectsRoot,
+  isActionPending,
   onClose,
 }: {
   settingsTab: SettingsTab;
@@ -99,8 +90,6 @@ export function SettingsModal({
   terminalCustomCommand: string;
   setTerminalCustomCommand: (val: string) => void;
   defaultStartup: DefaultStartupSettings;
-  aiSettings: AiSettings;
-  setAiSettings: React.Dispatch<React.SetStateAction<AiSettings>>;
   onSaveGlobalSettings: (patch: {
     ide?: IdeChoice;
     ideCustomCommand?: string;
@@ -109,48 +98,16 @@ export function SettingsModal({
     terminal?: TerminalChoice;
     terminalCustomCommand?: string;
     defaultStartup?: DefaultStartupSettings;
-    ai?: AiSettings;
   }) => void;
   projectsRoot: string;
   rootInput: string;
   setRootInput: (val: string) => void;
   rootError: string | null;
   onSaveProjectsRoot: () => void;
+  isActionPending: (key: string) => boolean;
   onClose: () => void;
 }) {
   const [newThemeName, setNewThemeName] = useState("");
-  const [showGeminiKey, setShowGeminiKey] = useState(false);
-  const [aiTestState, setAiTestState] = useState<{
-    testing: boolean;
-    ok?: boolean;
-    message?: string;
-  }>({ testing: false });
-
-  const handleTestGemini = async () => {
-    setAiTestState({ testing: true });
-    try {
-      const res = await fetch(`${API_BASE}/api/ai/test`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          apiKey: (aiSettings.geminiApiKey || "").trim(),
-          model: aiSettings.geminiModel || "gemini-2.5-flash",
-        }),
-      });
-      const data = await res.json();
-      setAiTestState({
-        testing: false,
-        ok: Boolean(data.ok),
-        message: data.message || (data.ok ? "Connected." : "Connection failed."),
-      });
-    } catch (e: any) {
-      setAiTestState({
-        testing: false,
-        ok: false,
-        message: e?.message || "Failed to reach server.",
-      });
-    }
-  };
 
   const handleCreateTheme = () => {
     const trimmed = newThemeName.trim();
@@ -158,6 +115,10 @@ export function SettingsModal({
     onSaveNewCustomTheme(trimmed);
     setNewThemeName("");
   };
+
+  const savingTheme = isActionPending("save-theme");
+  const savingRoot = isActionPending("save-root");
+  const resettingTheme = isActionPending("reset-theme");
 
   return (
     <div
@@ -235,19 +196,6 @@ export function SettingsModal({
             <FolderOpen className="w-3.5 h-3.5" />
             <span>Workspace & Startup</span>
           </button>
-
-          <button
-            type="button"
-            onClick={() => setSettingsTab("ai")}
-            className={`h-8 px-3 rounded-md text-xs font-medium flex items-center gap-2 transition cursor-pointer ${
-              settingsTab === "ai"
-                ? "bg-th-accent/25 border border-th-accent text-th-highlight"
-                : "bg-th-bg-input hover:bg-th-bg-card border border-th-border text-th-text-muted hover:text-th-text-main"
-            }`}
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>AI (Gemini)</span>
-          </button>
         </div>
 
         {/* Tab Content Body */}
@@ -281,10 +229,11 @@ export function SettingsModal({
                     <button
                       type="button"
                       onClick={handleCreateTheme}
-                      disabled={!newThemeName.trim()}
-                      className={`h-8 px-3 rounded-md text-xs font-semibold whitespace-nowrap transition cursor-pointer ${BTN_GREEN}`}
+                      disabled={!newThemeName.trim() || savingTheme}
+                      className={`h-8 px-3 rounded-md text-xs font-semibold whitespace-nowrap flex items-center gap-1.5 transition cursor-pointer ${BTN_GREEN}`}
                     >
-                      Save Theme
+                      {savingTheme && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
+                      <span>{savingTheme ? "Saving..." : "Save Theme"}</span>
                     </button>
                   </div>
                 </div>
@@ -671,9 +620,11 @@ export function SettingsModal({
                   <button
                     type="button"
                     onClick={onSaveProjectsRoot}
-                    className={`h-8 px-3 rounded-md text-xs font-semibold cursor-pointer ${BTN_GREEN}`}
+                    disabled={savingRoot}
+                    className={`h-8 px-3 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${BTN_GREEN}`}
                   >
-                    Update Folder
+                    {savingRoot && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
+                    <span>{savingRoot ? "Updating..." : "Update Folder"}</span>
                   </button>
                 </div>
                 {rootError && (
@@ -783,165 +734,6 @@ export function SettingsModal({
               </div>
             </div>
           )}
-
-          {settingsTab === "ai" && (
-            <div className="space-y-4">
-              <div className="p-3 rounded-md bg-th-bg-input border border-th-border text-xs text-th-text-muted flex items-start gap-2.5">
-                <Sparkles className="w-4 h-4 text-th-highlight shrink-0 mt-0.5" />
-                <div>
-                  Connect your <strong className="text-th-text-main">Google Gemini API Key</strong> to let Orchestrator analyze any project, explain its tech stack and usage workflow, tell you what to open or close, and apply recommended settings in 1 click.
-                </div>
-              </div>
-
-              {/* Gemini API Key */}
-              <div className="space-y-2 p-3.5 rounded-md bg-th-bg-input border border-th-border">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label className="text-xs font-semibold text-th-text-main">
-                    Google Gemini API Key
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      fetch(`${API_BASE}/api/open/chrome`, {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
-                          projectName: "orchestrator",
-                          chromeProfile: "Default",
-                          urls: ["https://aistudio.google.com/apikey"],
-                        }),
-                      })
-                    }
-                    className="text-[11px] text-th-highlight hover:underline flex items-center gap-1 cursor-pointer"
-                  >
-                    <span>Get API Key in Google AI Studio</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </button>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <div className="relative flex-1 flex items-center">
-                    <input
-                      type={showGeminiKey ? "text" : "password"}
-                      value={aiSettings.geminiApiKey || ""}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setAiSettings((prev) => ({ ...prev, geminiApiKey: val }));
-                        setAiTestState({ testing: false });
-                      }}
-                      onBlur={() =>
-                        onSaveGlobalSettings({
-                          ai: {
-                            ...aiSettings,
-                            geminiApiKey: (aiSettings.geminiApiKey || "").trim(),
-                          },
-                        })
-                      }
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") {
-                          onSaveGlobalSettings({
-                            ai: {
-                              ...aiSettings,
-                              geminiApiKey: (aiSettings.geminiApiKey || "").trim(),
-                            },
-                          });
-                        }
-                      }}
-                      placeholder="AIzaSy..."
-                      className={`w-full pr-9 font-mono select-text ${INPUT_BASE}`}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowGeminiKey((v) => !v)}
-                      title={showGeminiKey ? "Hide API key" : "Show API key"}
-                      className="absolute right-2.5 text-th-text-muted hover:text-th-text-main cursor-pointer"
-                    >
-                      {showGeminiKey ? (
-                        <EyeOff className="w-3.5 h-3.5" />
-                      ) : (
-                        <Eye className="w-3.5 h-3.5" />
-                      )}
-                    </button>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onSaveGlobalSettings({
-                        ai: {
-                          ...aiSettings,
-                          geminiApiKey: (aiSettings.geminiApiKey || "").trim(),
-                        },
-                      })
-                    }
-                    className={`h-8 px-3 rounded-md text-xs font-semibold shrink-0 cursor-pointer ${BTN_GREEN}`}
-                  >
-                    Save Key
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={aiTestState.testing}
-                    onClick={handleTestGemini}
-                    className="h-8 px-3 rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-xs font-medium text-th-text-main flex items-center gap-1.5 shrink-0 cursor-pointer"
-                  >
-                    <RefreshCw
-                      className={`w-3.5 h-3.5 text-th-highlight ${
-                        aiTestState.testing ? "animate-spin" : ""
-                      }`}
-                    />
-                    <span>{aiTestState.testing ? "Testing..." : "Test"}</span>
-                  </button>
-                </div>
-
-                {aiTestState.message && (
-                  <div
-                    className={`text-xs font-mono px-2.5 py-1.5 rounded border ${
-                      aiTestState.ok
-                        ? "bg-th-accent/15 border-th-accent text-th-highlight"
-                        : "bg-th-danger-border/15 border-th-danger-border text-th-danger"
-                    }`}
-                  >
-                    {aiTestState.ok ? "✓ " : "✗ "}
-                    {aiTestState.message}
-                  </div>
-                )}
-              </div>
-
-              {/* Gemini Model Selector */}
-              <div className="space-y-1.5 p-3.5 rounded-md bg-th-bg-input border border-th-border">
-                <label className="text-xs font-semibold text-th-text-main flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 text-th-highlight" />
-                  <span>Gemini Model</span>
-                </label>
-                <CustomSelect
-                  value={aiSettings.geminiModel || "gemini-2.5-flash"}
-                  onChange={(val) =>
-                    onSaveGlobalSettings({
-                      ai: { ...aiSettings, geminiModel: val },
-                    })
-                  }
-                  options={GEMINI_MODEL_OPTIONS}
-                />
-                <p className="text-[11px] text-th-text-muted">
-                  <strong>Gemini 2.5 Flash</strong> is fast, accurate, and cost-efficient for analyzing local project repos.
-                </p>
-              </div>
-
-              {/* Privacy Note */}
-              <div className="p-3 rounded-md bg-th-bg-input border border-th-border text-[11px] text-th-text-muted flex items-start gap-2">
-                <ShieldCheck className="w-4 h-4 text-th-highlight shrink-0 mt-0.5" />
-                <div>
-                  <strong className="text-th-text-main">Secret-Safe Inspection:</strong>{" "}
-                  Orchestrator only sends lightweight metadata (directory tree, README,{" "}
-                  <code>package.json</code>, <code>composer.json</code>,{" "}
-                  <code>docker-compose.yml</code> with passwords redacted, and non-secret port/URL keys from{" "}
-                  <code>.env</code>). Your API keys, database passwords, and source code files are never uploaded. Analyses are cached locally in{" "}
-                  <code>~/.config/orchestrator/ai-cache.json</code>.
-                </div>
-              </div>
-            </div>
-          )}
         </div>
 
         {/* Footer */}
@@ -950,10 +742,15 @@ export function SettingsModal({
             <button
               type="button"
               onClick={onResetTheme}
+              disabled={resettingTheme}
               className="h-8 px-3 rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-xs font-medium text-th-text-main flex items-center gap-1.5 transition cursor-pointer"
             >
-              <RotateCcw className="w-3.5 h-3.5 text-th-text-muted" />
-              <span>Reset Colors to Default</span>
+              {resettingTheme ? (
+                <RefreshCw className="w-3.5 h-3.5 animate-spin text-th-highlight" />
+              ) : (
+                <RotateCcw className="w-3.5 h-3.5 text-th-text-muted" />
+              )}
+              <span>{resettingTheme ? "Resetting..." : "Reset Colors to Default"}</span>
             </button>
           ) : (
             <div />

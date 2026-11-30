@@ -5,16 +5,24 @@ import https from "node:https";
 import os from "node:os";
 import path from "node:path";
 import { getProjectsRoot, loadSavedConfigs, loadSettings, saveProjectConfig } from "./config.ts";
-import { startProjectDocker, stopOtherDockerProjects } from "./docker.ts";
+import {
+  startProjectDocker,
+  stopOtherDockerProjects,
+  stopProjectDocker,
+} from "./docker.ts";
 import {
   findExecutable,
-  markPhpStormLaunching,
   resolveBrowserConfig,
   resolveIdeBin,
 } from "./ide-browser.ts";
-import { scanProjects } from "./scanner.ts";
+import { invalidateScanCache, scanProjects } from "./scanner.ts";
+import {
+  spawnProjectServer,
+  stopAllProjectServers,
+  stopProjectServers,
+} from "./servers.ts";
 import { state } from "./state.ts";
-import type { CustomCommand, TerminalChoice } from "./types.ts";
+import type { TerminalChoice } from "./types.ts";
 
 export function spawnTerminalWindow(cwd: string, bashCommand: string) {
   const settings = loadSettings();
@@ -111,7 +119,6 @@ export function openInPhpStorm(projectName: string) {
     projectConfig?.ide,
     projectConfig?.ideCustomCommand
   );
-  markPhpStormLaunching(projectPath);
   state.addLog(projectName, "system", `Opening ${label} at ${projectPath}...`);
   const child = spawn(bin, [...extraArgs, projectPath], {
     detached: true,
@@ -364,70 +371,53 @@ export function openInChrome(projectName: string, profileDirectory: string, urls
   child.unref();
 }
 
-export function spawnProjectCommand(projectName: string, cmd: CustomCommand): string {
+export function runDockerServiceCommand(
+  projectName: string,
+  service: string,
+  command: string
+): string {
   const projectPath = path.join(getProjectsRoot(), projectName);
-  const relDir = cmd.workingDir && cmd.workingDir.trim() ? cmd.workingDir.trim() : ".";
-  const hostCwd = relDir === "." ? projectPath : path.join(projectPath, relDir);
-  const procId = `${projectName}:${cmd.id}:${Date.now()}`;
-
-  let spawnBin: string;
-  let spawnArgs: string[];
-  let spawnCwd: string;
-
+  const cleanCmd = (command || "").trim();
+  const procId = `${projectName}:docker-${service}:${Date.now()}`;
   const isWpCliService =
-    cmd.service &&
-    (cmd.service.toLowerCase().includes("wpcli") || cmd.service.toLowerCase() === "wp");
+    service.toLowerCase().includes("wpcli") || service.toLowerCase() === "wp";
 
-  if (cmd.target === "container" && cmd.service) {
-    spawnBin = "docker";
-    spawnCwd = projectPath;
+  const label = isWpCliService ? `wp ${cleanCmd}` : `${service}: ${cleanCmd}`;
+  let spawnArgs: string[];
 
-    if (isWpCliService) {
-      const cleanWpArgs = cmd.command.replace(/^wp\s+/i, "");
-      spawnArgs = [
-        "compose",
-        "run",
-        "--rm",
-        "-T",
-        cmd.service,
-        "sh",
-        "-c",
-        `wp ${cleanWpArgs}`,
-      ];
-    } else {
-      const containerCmd =
-        relDir && relDir !== "."
-          ? `cd ${relDir} && ${cmd.command}`
-          : cmd.command;
-      spawnArgs = [
-        "compose",
-        "exec",
-        "-T",
-        cmd.service,
-        "sh",
-        "-c",
-        `${containerCmd} || exit $?`,
-      ];
-    }
+  if (isWpCliService) {
+    const cleanWpArgs = cleanCmd.replace(/^wp\s+/i, "");
+    spawnArgs = [
+      "compose",
+      "run",
+      "--rm",
+      "-T",
+      service,
+      "sh",
+      "-c",
+      `wp ${cleanWpArgs}`,
+    ];
   } else {
-    spawnBin = "bash";
-    spawnArgs = ["-c", cmd.command];
-    spawnCwd = fs.existsSync(hostCwd) ? hostCwd : projectPath;
+    spawnArgs = [
+      "compose",
+      "exec",
+      "-T",
+      service,
+      "sh",
+      "-c",
+      `${cleanCmd} || exit $?`,
+    ];
   }
 
-  state.addLog(
-    projectName,
-    "system",
-    `Starting task [${cmd.label}] in ${relDir === "." ? "project root" : relDir}: ${cmd.command}`
-  );
+  state.addLog(projectName, "system", `Running [${label}]...`);
 
-  const proc = spawn(spawnBin, spawnArgs, { cwd: spawnCwd });
+  const proc = spawn("docker", spawnArgs, { cwd: projectPath });
   const info = {
     id: procId,
     project: projectName,
-    label: cmd.label,
-    command: cmd.command,
-    workingDir: relDir,
+    label,
+    command: cleanCmd,
+    workingDir: ".",
     pid: proc.pid,
     running: true,
   };
@@ -435,14 +425,14 @@ export function spawnProjectCommand(projectName: string, cmd: CustomCommand): st
   state.processes.set(procId, { proc, info });
 
   proc.stdout.on("data", (d) =>
-    state.addLog(projectName, "stdout", `[${cmd.label}] ${d.toString()}`)
+    state.addLog(projectName, "stdout", `[${label}] ${d.toString()}`)
   );
   proc.stderr.on("data", (d) =>
-    state.addLog(projectName, "stderr", `[${cmd.label}] ${d.toString()}`)
+    state.addLog(projectName, "stderr", `[${label}] ${d.toString()}`)
   );
   proc.on("close", (code) => {
     info.running = false;
-    state.addLog(projectName, "system", `Task [${cmd.label}] finished (exit code ${code})`);
+    state.addLog(projectName, "system", `[${label}] finished (exit code ${code})`);
   });
 
   return procId;
@@ -477,7 +467,6 @@ function probeUrlReadiness(targetUrl: string, timeoutMs = 1500): Promise<boolean
       (res) => {
         res.resume();
         const status = res.statusCode || 0;
-        // 502 Bad Gateway / 503 Service Unavailable / 504 Gateway Timeout usually mean Nginx/Apache/PHP-FPM/Database is still booting
         if (status === 502 || status === 503 || status === 504) {
           resolve(false);
         } else {
@@ -546,6 +535,7 @@ async function waitForProjectUrlsReady(
 }
 
 export async function switchProject(projectName: string) {
+  invalidateScanCache();
   const projects = await scanProjects();
   const project = projects.find((p) => p.name === projectName);
   if (!project) {
@@ -553,32 +543,35 @@ export async function switchProject(projectName: string) {
   }
 
   const cfg = project.config;
-  state.addLog(projectName, "system", `=== Switching active project to ${projectName} ===`);
+  state.addLog(projectName, "system", `=== Activating ${projectName} ===`);
 
   if (project.hasDockerCompose && cfg.stopOthersOnSwitch) {
     await stopOtherDockerProjects(projectName);
   }
 
   let startedServices = false;
+  let waitedForUrls = false;
 
-  if (project.hasDockerCompose && cfg.startDockerOnSwitch && !project.isRunning) {
+  if (
+    project.hasDockerCompose &&
+    cfg.startDockerOnSwitch &&
+    project.runningContainers.length === 0
+  ) {
     await startProjectDocker(projectName);
     startedServices = true;
   }
 
-  for (const cmd of cfg.commands || []) {
-    if (cmd.autoRunOnSwitch) {
-      spawnProjectCommand(projectName, cmd);
-      startedServices = true;
-    }
+  if (
+    cfg.serverCommand &&
+    cfg.serverCommand.trim() &&
+    project.runningServers.length === 0
+  ) {
+    spawnProjectServer(projectName, cfg.serverCommand.trim());
+    startedServices = true;
   }
 
   if (cfg.openPhpStormOnSwitch) {
-    if (project.isPhpStormOpen) {
-      state.addLog(projectName, "system", `IDE already has ${projectName} open — skipping.`);
-    } else {
-      openInPhpStorm(projectName);
-    }
+    openInPhpStorm(projectName);
   }
 
   if (cfg.openChromeOnSwitch && cfg.browser !== "none") {
@@ -588,10 +581,31 @@ export async function switchProject(projectName: string) {
     if (urls.length > 0) {
       if (startedServices || project.hasDockerCompose) {
         await waitForProjectUrlsReady(projectName, urls);
+        waitedForUrls = true;
       }
       openInChrome(projectName, cfg.chromeProfile || "Default", urls);
     }
   }
 
+  if (startedServices && !waitedForUrls) {
+    await new Promise((r) => setTimeout(r, 350));
+  }
+
   saveProjectConfig(projectName, { ...cfg, lastOpenedAt: Date.now() });
+}
+
+export async function stopProject(projectName: string) {
+  invalidateScanCache();
+  const projects = await scanProjects();
+  const project = projects.find((p) => p.name === projectName);
+
+  if (project && project.runningContainers.length > 0) {
+    await stopProjectDocker(projectName);
+  }
+  await stopProjectServers(projectName);
+}
+
+export async function stopAllProjects() {
+  await stopOtherDockerProjects();
+  await stopAllProjectServers();
 }

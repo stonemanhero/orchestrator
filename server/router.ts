@@ -1,9 +1,7 @@
 import { execFile } from "node:child_process";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { promisify } from "node:util";
-import { analyzeProjectWithGemini, testGeminiApiKey } from "./ai.ts";
 import {
-  clearProjectAiAnalysis,
   loadSettings,
   saveProjectConfig,
   saveSettings,
@@ -11,7 +9,6 @@ import {
 import {
   startProjectDocker,
   stopOtherDockerProjects,
-  stopProjectDocker,
 } from "./docker.ts";
 import { getChromeProfiles } from "./ide-browser.ts";
 import {
@@ -19,11 +16,17 @@ import {
   openInPhpStorm,
   openInTerminal,
   openSshSession,
-  spawnProjectCommand,
+  runDockerServiceCommand,
+  stopAllProjects,
+  stopProject,
   switchProject,
   testSshConnection,
 } from "./launchers.ts";
-import { invalidateProjectStaticCache, scanProjects } from "./scanner.ts";
+import {
+  invalidateProjectStaticCache,
+  invalidateScanCache,
+  scanProjects,
+} from "./scanner.ts";
 import { state } from "./state.ts";
 
 const execFileAsync = promisify(execFile);
@@ -81,33 +84,12 @@ export async function handleApiRequest(
       if (body.projectsRoot) {
         invalidateProjectStaticCache();
         state.addLog("system", "system", `Changed Projects root directory to ${settings.projectsRoot}`);
+      } else {
+        invalidateScanCache();
       }
       const projects = await scanProjects(Boolean(body.projectsRoot));
       const chromeProfiles = getChromeProfiles();
       sendJson(res, 200, { ok: true, settings, projects, chromeProfiles });
-      return true;
-    }
-
-    if (req.method === "POST" && url.startsWith("/api/ai/test")) {
-      const body = await readJsonBody(req);
-      const result = await testGeminiApiKey(body.apiKey, body.model);
-      sendJson(res, 200, result);
-      return true;
-    }
-
-    if (req.method === "POST" && url.startsWith("/api/ai/analyze")) {
-      const body = await readJsonBody(req);
-      const { analysis, projects } = await analyzeProjectWithGemini(body.projectName);
-      sendJson(res, 200, { ok: true, analysis, projects });
-      return true;
-    }
-
-    if (req.method === "POST" && url.startsWith("/api/ai/clear")) {
-      const body = await readJsonBody(req);
-      clearProjectAiAnalysis(body.projectName);
-      invalidateProjectStaticCache();
-      const projects = await scanProjects(false);
-      sendJson(res, 200, { ok: true, projects });
       return true;
     }
 
@@ -129,6 +111,7 @@ export async function handleApiRequest(
       const body = await readJsonBody(req);
       const { projectName, config } = body;
       saveProjectConfig(projectName, config);
+      invalidateScanCache();
       const projects = await scanProjects();
       sendJson(res, 200, { ok: true, projects });
       return true;
@@ -137,6 +120,7 @@ export async function handleApiRequest(
     if (req.method === "POST" && url.startsWith("/api/project/switch")) {
       const body = await readJsonBody(req);
       await switchProject(body.projectName);
+      invalidateScanCache();
       const projects = await scanProjects();
       sendJson(res, 200, { ok: true, projects });
       return true;
@@ -148,13 +132,15 @@ export async function handleApiRequest(
         await stopOtherDockerProjects(body.projectName);
       }
       await startProjectDocker(body.projectName);
+      invalidateScanCache();
       const projects = await scanProjects();
       sendJson(res, 200, { ok: true, projects });
       return true;
     }
 
     if (req.method === "POST" && url.startsWith("/api/docker/stop-all")) {
-      await stopOtherDockerProjects();
+      await stopAllProjects();
+      invalidateScanCache();
       const projects = await scanProjects();
       sendJson(res, 200, { ok: true, projects });
       return true;
@@ -162,9 +148,25 @@ export async function handleApiRequest(
 
     if (req.method === "POST" && url.startsWith("/api/docker/stop")) {
       const body = await readJsonBody(req);
-      await stopProjectDocker(body.projectName);
+      await stopProject(body.projectName);
+      invalidateScanCache();
       const projects = await scanProjects();
       sendJson(res, 200, { ok: true, projects });
+      return true;
+    }
+
+    if (req.method === "POST" && url.startsWith("/api/docker/run-command")) {
+      const body = await readJsonBody(req);
+      const procId = runDockerServiceCommand(
+        body.projectName,
+        body.service,
+        body.command
+      );
+      sendJson(res, 200, {
+        ok: true,
+        procId,
+        processes: state.getProcessList(),
+      });
       return true;
     }
 
@@ -213,26 +215,30 @@ export async function handleApiRequest(
       return true;
     }
 
-    if (req.method === "POST" && url.startsWith("/api/command/run")) {
-      const body = await readJsonBody(req);
-      const procId = spawnProjectCommand(body.projectName, body.command);
-      sendJson(res, 200, {
-        ok: true,
-        procId,
-        processes: state.getProcessList(),
-      });
-      return true;
-    }
-
     if (req.method === "POST" && url.startsWith("/api/command/kill")) {
       const body = await readJsonBody(req);
       const item = state.processes.get(body.processId);
       if (item && item.info.running) {
-        item.proc.kill("SIGTERM");
+        const pid = item.info.pid || item.proc.pid;
+        if (pid) {
+          try {
+            process.kill(-pid, "SIGTERM");
+          } catch {
+            try {
+              item.proc.kill("SIGTERM");
+            } catch {
+              // ignore
+            }
+          }
+        } else {
+          item.proc.kill("SIGTERM");
+        }
         item.info.running = false;
-        state.addLog(item.info.project, "system", `Killed task [${item.info.label}]`);
+        state.addLog(item.info.project, "system", `Stopped [${item.info.label}]`);
       }
-      sendJson(res, 200, { ok: true, processes: state.getProcessList() });
+      invalidateScanCache();
+      const projects = await scanProjects();
+      sendJson(res, 200, { ok: true, processes: state.getProcessList(), projects });
       return true;
     }
 

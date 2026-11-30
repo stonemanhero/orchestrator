@@ -1,13 +1,3 @@
-export interface CustomCommand {
-  id: string;
-  label: string;
-  target: "container" | "host";
-  service?: string;
-  workingDir?: string;
-  command: string;
-  autoRunOnSwitch?: boolean;
-}
-
 export interface SshSessionConfig {
   id: string;
   label?: string;
@@ -72,43 +62,6 @@ export interface DefaultStartupSettings {
   openBrowserOnSwitch: boolean;
 }
 
-export interface AiSettings {
-  geminiApiKey?: string;
-  geminiModel?: string;
-}
-
-export interface ProjectAiRecommendedCommand {
-  label: string;
-  target: "container" | "host";
-  service?: string;
-  workingDir: string;
-  command: string;
-  autoRunOnSwitch: boolean;
-  reason?: string;
-}
-
-export interface ProjectAiAnalysis {
-  analyzedAt: number;
-  model: string;
-  projectType: string;
-  summary: string;
-  techStack: string[];
-  usageSteps: string[];
-  openRecommendations: string[];
-  closeRecommendations: string[];
-  recommendedConfig: {
-    needsBrowser: boolean;
-    browser?: BrowserChoice | "default";
-    ide?: IdeChoice | "default";
-    urls?: string[];
-    startDockerOnSwitch?: boolean;
-    stopOthersOnSwitch?: boolean;
-    openPhpStormOnSwitch?: boolean;
-    openChromeOnSwitch?: boolean;
-    commands?: ProjectAiRecommendedCommand[];
-  };
-}
-
 export interface ProjectConfig {
   favorite?: boolean;
   notes?: string;
@@ -116,13 +69,13 @@ export interface ProjectConfig {
   ideCustomCommand?: string;
   browser?: BrowserChoice | "default";
   browserCustomCommand?: string;
+  serverCommand?: string;
   stopOthersOnSwitch?: boolean;
   startDockerOnSwitch?: boolean;
   openPhpStormOnSwitch?: boolean;
   openChromeOnSwitch?: boolean;
   chromeProfile?: string;
   urls?: string[];
-  commands?: CustomCommand[];
   sshSessions?: SshSessionConfig[];
   lastOpenedAt?: number;
 }
@@ -138,9 +91,13 @@ export interface RunningContainer {
   workingDir: string;
 }
 
-export interface PackageJsonLocation {
-  relDir: string;
-  scripts: Record<string, string>;
+export interface RunningServer {
+  pid: number;
+  name: string;
+  port?: number;
+  command: string;
+  managed: boolean;
+  processId?: string;
 }
 
 export interface ProjectInfo {
@@ -150,13 +107,11 @@ export interface ProjectInfo {
   hasDockerCompose: boolean;
   composeFile: string | null;
   composeServices: string[];
-  packageJsonLocations: PackageJsonLocation[];
   detectedUrls: string[];
   runningContainers: RunningContainer[];
+  runningServers: RunningServer[];
   isRunning: boolean;
-  isPhpStormOpen: boolean;
   config: ProjectConfig;
-  aiAnalysis?: ProjectAiAnalysis | null;
 }
 
 export interface ChromeProfile {
