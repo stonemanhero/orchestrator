@@ -1,9 +1,9 @@
-node_modules/
-dist/
-server/prod-server.js
-src-tauri/target/
+/target
+Cargo.lock
 .idea/
 skills/
-*.tsbuildinfo
-*.log
+server/prod-server.js
+src-tauri/target/
+*.swp
+*~
 .DS_Store
