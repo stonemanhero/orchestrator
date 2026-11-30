@@ -137,7 +137,19 @@ needs_frontend_rebuild() {
     return 0
   fi
   local newer
-  newer=$(find "${APP_DIR}/src" "${APP_DIR}/server" "${APP_DIR}/index.html" "${APP_DIR}/package.json" -type f -newer "${APP_DIR}/dist/index.html" 2>/dev/null | head -n 1)
+  newer=$(find "${APP_DIR}/src" "${APP_DIR}/index.html" "${APP_DIR}/package.json" -type f -newer "${APP_DIR}/dist/index.html" 2>/dev/null | head -n 1)
+  if [ -n "$newer" ]; then
+    return 0
+  fi
+  return 1
+}
+
+needs_server_rebuild() {
+  if [ ! -f "${APP_DIR}/server/prod-server.js" ]; then
+    return 0
+  fi
+  local newer
+  newer=$(find "${APP_DIR}/server" -name "*.ts" -type f -newer "${APP_DIR}/server/prod-server.js" 2>/dev/null | head -n 1)
   if [ -n "$newer" ]; then
     return 0
   fi
@@ -147,6 +159,9 @@ needs_frontend_rebuild() {
 launch_ui() {
   if needs_frontend_rebuild; then
     (cd "${APP_DIR}" && npm run build >/dev/null 2>&1 || npm run build)
+    stop_daemon
+  elif needs_server_rebuild; then
+    (cd "${APP_DIR}" && npm run build:server >/dev/null 2>&1 || npm run build:server)
     stop_daemon
   fi
 
