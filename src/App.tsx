@@ -30,8 +30,91 @@ import {
   Minus,
   Copy,
   LogOut,
+  Settings,
 } from "lucide-react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+
+export type IdeChoice =
+  | "phpstorm"
+  | "vscode"
+  | "cursor"
+  | "windsurf"
+  | "zed"
+  | "goland"
+  | "clion"
+  | "webstorm"
+  | "intellij"
+  | "pycharm"
+  | "antigravity"
+  | "subl"
+  | "custom";
+
+export type BrowserChoice =
+  | "chrome"
+  | "chromium"
+  | "brave"
+  | "firefox"
+  | "vivaldi"
+  | "edge"
+  | "opera"
+  | "default"
+  | "custom";
+
+export const IDE_OPTIONS: { value: IdeChoice; label: string; shortLabel: string; cmdHint: string }[] = [
+  { value: "phpstorm", label: "JetBrains PhpStorm", shortLabel: "PhpStorm", cmdHint: "phpstorm" },
+  { value: "vscode", label: "Visual Studio Code", shortLabel: "VS Code", cmdHint: "code" },
+  { value: "cursor", label: "Cursor", shortLabel: "Cursor", cmdHint: "cursor" },
+  { value: "windsurf", label: "Windsurf", shortLabel: "Windsurf", cmdHint: "windsurf" },
+  { value: "zed", label: "Zed Editor", shortLabel: "Zed", cmdHint: "zed" },
+  { value: "goland", label: "JetBrains GoLand", shortLabel: "GoLand", cmdHint: "goland" },
+  { value: "clion", label: "JetBrains CLion", shortLabel: "CLion", cmdHint: "clion" },
+  { value: "webstorm", label: "JetBrains WebStorm", shortLabel: "WebStorm", cmdHint: "webstorm" },
+  { value: "intellij", label: "JetBrains IntelliJ IDEA", shortLabel: "IntelliJ", cmdHint: "idea" },
+  { value: "pycharm", label: "JetBrains PyCharm", shortLabel: "PyCharm", cmdHint: "pycharm" },
+  { value: "antigravity", label: "Google Antigravity", shortLabel: "Antigravity", cmdHint: "antigravity" },
+  { value: "subl", label: "Sublime Text", shortLabel: "Sublime", cmdHint: "subl" },
+  { value: "custom", label: "Custom IDE Command...", shortLabel: "IDE", cmdHint: "custom" },
+];
+
+export const BROWSER_OPTIONS: {
+  value: BrowserChoice;
+  label: string;
+  shortLabel: string;
+  supportsProfiles: boolean;
+}[] = [
+  { value: "chrome", label: "Google Chrome", shortLabel: "Chrome", supportsProfiles: true },
+  { value: "chromium", label: "Chromium", shortLabel: "Chromium", supportsProfiles: true },
+  { value: "brave", label: "Brave Browser", shortLabel: "Brave", supportsProfiles: true },
+  { value: "firefox", label: "Mozilla Firefox", shortLabel: "Firefox", supportsProfiles: false },
+  { value: "vivaldi", label: "Vivaldi", shortLabel: "Vivaldi", supportsProfiles: true },
+  { value: "edge", label: "Microsoft Edge", shortLabel: "Edge", supportsProfiles: true },
+  { value: "opera", label: "Opera", shortLabel: "Opera", supportsProfiles: false },
+  { value: "default", label: "System Default (xdg-open)", shortLabel: "Browser", supportsProfiles: false },
+  { value: "custom", label: "Custom Browser Command...", shortLabel: "Browser", supportsProfiles: false },
+];
+
+export type TerminalChoice =
+  | "auto"
+  | "gnome-terminal"
+  | "ptyxis"
+  | "konsole"
+  | "xfce4-terminal"
+  | "tilix"
+  | "kitty"
+  | "alacritty"
+  | "custom";
+
+export const TERMINAL_OPTIONS: { value: TerminalChoice; label: string }[] = [
+  { value: "auto", label: "Auto-detect System Terminal (Default)" },
+  { value: "gnome-terminal", label: "GNOME Terminal" },
+  { value: "ptyxis", label: "Ptyxis (Ubuntu 24.10+)" },
+  { value: "konsole", label: "KDE Konsole" },
+  { value: "xfce4-terminal", label: "XFCE4 Terminal" },
+  { value: "tilix", label: "Tilix" },
+  { value: "kitty", label: "Kitty" },
+  { value: "alacritty", label: "Alacritty" },
+  { value: "custom", label: "Custom Terminal Command..." },
+];
 
 export interface ThemeColors {
   highlight: string;
@@ -47,6 +130,19 @@ export interface ThemeColors {
   dangerBorder: string;
 }
 
+export interface SavedTheme {
+  id: string;
+  name: string;
+  colors: ThemeColors;
+}
+
+export interface DefaultStartupSettings {
+  stopOthersOnSwitch?: boolean;
+  startDockerOnSwitch?: boolean;
+  openIdeOnSwitch?: boolean;
+  openBrowserOnSwitch?: boolean;
+}
+
 export const DEFAULT_THEME: ThemeColors = {
   highlight: "#3fb950",
   accent: "#238636",
@@ -60,6 +156,82 @@ export const DEFAULT_THEME: ThemeColors = {
   danger: "#f85149",
   dangerBorder: "#da3633",
 };
+
+export const BUILTIN_FULL_THEMES: { id: string; name: string; colors: ThemeColors }[] = [
+  {
+    id: "github-dark",
+    name: "GitHub Dark (Default)",
+    colors: DEFAULT_THEME,
+  },
+  {
+    id: "ubuntu-yaru",
+    name: "Ubuntu Yaru Dark",
+    colors: {
+      highlight: "#e95420",
+      accent: "#c74112",
+      bgApp: "#1d1d1d",
+      bgPanel: "#262626",
+      bgCard: "#303030",
+      bgInput: "#161616",
+      border: "#3d3d3d",
+      textMain: "#f5f5f5",
+      textMuted: "#a3a3a3",
+      danger: "#ff6b6b",
+      dangerBorder: "#e03131",
+    },
+  },
+  {
+    id: "catppuccin-mocha",
+    name: "Catppuccin Mocha",
+    colors: {
+      highlight: "#a6e3a1",
+      accent: "#40a02b",
+      bgApp: "#1e1e2e",
+      bgPanel: "#181825",
+      bgCard: "#313244",
+      bgInput: "#11111b",
+      border: "#45475a",
+      textMain: "#cdd6f4",
+      textMuted: "#a6adc8",
+      danger: "#f38ba8",
+      dangerBorder: "#d20f39",
+    },
+  },
+  {
+    id: "tokyo-night",
+    name: "Tokyo Night",
+    colors: {
+      highlight: "#7aa2f7",
+      accent: "#3d59a1",
+      bgApp: "#1a1b26",
+      bgPanel: "#16161e",
+      bgCard: "#24283b",
+      bgInput: "#101014",
+      border: "#2f3549",
+      textMain: "#c0caf5",
+      textMuted: "#7982a9",
+      danger: "#f7768e",
+      dangerBorder: "#db4b4b",
+    },
+  },
+  {
+    id: "dracula",
+    name: "Dracula",
+    colors: {
+      highlight: "#bd93f9",
+      accent: "#6272a4",
+      bgApp: "#282a36",
+      bgPanel: "#21222c",
+      bgCard: "#343746",
+      bgInput: "#191a21",
+      border: "#44475a",
+      textMain: "#f8f8f2",
+      textMuted: "#959dcb",
+      danger: "#ff5555",
+      dangerBorder: "#cc3333",
+    },
+  },
+];
 
 export const HIGHLIGHT_PRESETS: { name: string; highlight: string; accent: string }[] = [
   { name: "GitHub Green (Default)", highlight: "#3fb950", accent: "#238636" },
@@ -125,6 +297,10 @@ export interface SshSessionConfig {
 export interface ProjectConfig {
   favorite?: boolean;
   notes?: string;
+  ide?: IdeChoice | "default";
+  ideCustomCommand?: string;
+  browser?: BrowserChoice | "default";
+  browserCustomCommand?: string;
   stopOthersOnSwitch?: boolean;
   startDockerOnSwitch?: boolean;
   openPhpStormOnSwitch?: boolean;
@@ -308,9 +484,26 @@ export default function App() {
   const [notesModalProject, setNotesModalProject] = useState<string | null>(null);
   const [notesDraft, setNotesDraft] = useState("");
 
-  // Theme / Colors customization modal state
+  // Settings & Appearance modal state
   const [themeColors, setThemeColors] = useState<ThemeColors>(DEFAULT_THEME);
-  const [showThemeModal, setShowThemeModal] = useState(false);
+  const [savedThemes, setSavedThemes] = useState<SavedTheme[]>([]);
+  const [newThemeName, setNewThemeName] = useState("");
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<"appearance" | "defaults" | "workspace">(
+    "appearance"
+  );
+  const [ideChoice, setIdeChoice] = useState<IdeChoice>("phpstorm");
+  const [ideCustomCommand, setIdeCustomCommand] = useState("");
+  const [browserChoice, setBrowserChoice] = useState<BrowserChoice>("chrome");
+  const [browserCustomCommand, setBrowserCustomCommand] = useState("");
+  const [terminalChoice, setTerminalChoice] = useState<TerminalChoice>("auto");
+  const [terminalCustomCommand, setTerminalCustomCommand] = useState("");
+  const [defaultStartup, setDefaultStartup] = useState<DefaultStartupSettings>({
+    stopOthersOnSwitch: true,
+    startDockerOnSwitch: true,
+    openIdeOnSwitch: true,
+    openBrowserOnSwitch: true,
+  });
 
   // Custom Titlebar Menu & About modal state
   const [menuOpen, setMenuOpen] = useState(false);
@@ -371,10 +564,108 @@ export default function App() {
     });
   };
 
+  const handleApplyFullTheme = (colors: ThemeColors) => {
+    setThemeColors(colors);
+    applyThemeToDocument(colors);
+    saveThemeToServer(colors);
+  };
+
   const handleResetTheme = () => {
     setThemeColors(DEFAULT_THEME);
     applyThemeToDocument(DEFAULT_THEME);
     saveThemeToServer(DEFAULT_THEME);
+  };
+
+  const handleSaveNewCustomTheme = async () => {
+    const trimmed = newThemeName.trim();
+    if (!trimmed) return;
+    const item: SavedTheme = {
+      id: `theme-${Date.now()}`,
+      name: trimmed,
+      colors: { ...themeColors },
+    };
+    const nextList = [...savedThemes, item];
+    setSavedThemes(nextList);
+    setNewThemeName("");
+    try {
+      await fetch(`${API_BASE}/api/settings`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ savedThemes: nextList }),
+      });
+    } catch (e) {
+      console.error("Failed to save custom theme:", e);
+    }
+  };
+
+  const handleDeleteSavedTheme = async (id: string) => {
+    const nextList = savedThemes.filter((t) => t.id !== id);
+    setSavedThemes(nextList);
+    try {
+      await fetch(`${API_BASE}/api/settings`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ savedThemes: nextList }),
+      });
+    } catch (e) {
+      console.error("Failed to delete custom theme:", e);
+    }
+  };
+
+  const handleSaveGlobalSettings = async (patch: {
+    ide?: IdeChoice;
+    ideCustomCommand?: string;
+    browser?: BrowserChoice;
+    browserCustomCommand?: string;
+    terminal?: TerminalChoice;
+    terminalCustomCommand?: string;
+    defaultStartup?: DefaultStartupSettings;
+  }) => {
+    if (patch.ide !== undefined) setIdeChoice(patch.ide);
+    if (patch.ideCustomCommand !== undefined) setIdeCustomCommand(patch.ideCustomCommand);
+    if (patch.browser !== undefined) setBrowserChoice(patch.browser);
+    if (patch.browserCustomCommand !== undefined) {
+      setBrowserCustomCommand(patch.browserCustomCommand);
+    }
+    if (patch.terminal !== undefined) setTerminalChoice(patch.terminal);
+    if (patch.terminalCustomCommand !== undefined) {
+      setTerminalCustomCommand(patch.terminalCustomCommand);
+    }
+    if (patch.defaultStartup !== undefined) {
+      setDefaultStartup((prev) => ({ ...prev, ...patch.defaultStartup }));
+    }
+    try {
+      const res = await fetch(`${API_BASE}/api/settings`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+      const data = await res.json();
+      if (data.projects) setProjects(data.projects);
+      if (data.chromeProfiles) setChromeProfiles(data.chromeProfiles);
+    } catch (e) {
+      console.error("Failed to save settings:", e);
+    }
+  };
+
+  const currentIdeInfo = useMemo(
+    () => IDE_OPTIONS.find((o) => o.value === ideChoice) || IDE_OPTIONS[0],
+    [ideChoice]
+  );
+
+  const currentBrowserInfo = useMemo(
+    () => BROWSER_OPTIONS.find((o) => o.value === browserChoice) || BROWSER_OPTIONS[0],
+    [browserChoice]
+  );
+
+  const getProjectIdeInfo = (proj: ProjectInfo) => {
+    const effective = proj.config.ide || ideChoice;
+    return IDE_OPTIONS.find((o) => o.value === effective) || currentIdeInfo;
+  };
+
+  const getProjectBrowserInfo = (proj: ProjectInfo) => {
+    const effective = proj.config.browser || browserChoice;
+    return BROWSER_OPTIONS.find((o) => o.value === effective) || currentBrowserInfo;
   };
 
   const fetchBootstrap = async (force = false) => {
@@ -384,6 +675,30 @@ export default function App() {
       if (data.settings?.projectsRoot) {
         setProjectsRoot(data.settings.projectsRoot);
         if (!editingRoot) setRootInput(data.settings.projectsRoot);
+      }
+      if (data.settings?.ide) {
+        setIdeChoice(data.settings.ide);
+      }
+      if (data.settings?.ideCustomCommand !== undefined) {
+        setIdeCustomCommand(data.settings.ideCustomCommand);
+      }
+      if (data.settings?.browser) {
+        setBrowserChoice(data.settings.browser);
+      }
+      if (data.settings?.browserCustomCommand !== undefined) {
+        setBrowserCustomCommand(data.settings.browserCustomCommand);
+      }
+      if (data.settings?.terminal) {
+        setTerminalChoice(data.settings.terminal);
+      }
+      if (data.settings?.terminalCustomCommand !== undefined) {
+        setTerminalCustomCommand(data.settings.terminalCustomCommand);
+      }
+      if (data.settings?.defaultStartup) {
+        setDefaultStartup((prev) => ({ ...prev, ...data.settings.defaultStartup }));
+      }
+      if (Array.isArray(data.settings?.savedThemes)) {
+        setSavedThemes(data.settings.savedThemes);
       }
       if (data.settings?.theme) {
         const mergedTheme: ThemeColors = { ...DEFAULT_THEME, ...data.settings.theme };
@@ -813,6 +1128,8 @@ export default function App() {
   };
 
   const getSwitchSummary = (proj: ProjectInfo): string => {
+    const projIde = getProjectIdeInfo(proj);
+    const projBrowser = getProjectBrowserInfo(proj);
     const steps: string[] = [];
     const otherRunning = runningProjects
       .filter((r) => r.name !== proj.name)
@@ -825,13 +1142,17 @@ export default function App() {
       steps.push("Start Docker");
     }
     if (proj.config.openPhpStormOnSwitch && !proj.isPhpStormOpen) {
-      steps.push("Open PhpStorm");
+      steps.push(`Open ${projIde.shortLabel}`);
     }
     if (proj.config.openChromeOnSwitch && (proj.config.urls || []).length > 0) {
       const prof = chromeProfiles.find(
         (c) => c.directory === (proj.config.chromeProfile || "Default")
       );
-      steps.push(`Open Chrome (${prof?.name || "Default"})`);
+      steps.push(
+        projBrowser.supportsProfiles
+          ? `Open ${projBrowser.shortLabel} (${prof?.name || "Default"})`
+          : `Open ${projBrowser.shortLabel}`
+      );
     }
     const autoCmds = (proj.config.commands || []).filter((c) => c.autoRunOnSwitch);
     if (autoCmds.length > 0) {
@@ -856,153 +1177,638 @@ export default function App() {
 
   return (
     <div className="h-screen w-screen flex flex-col bg-th-bg-app text-th-text-main select-none overflow-hidden relative">
-      {/* THEME & COLORS CUSTOMIZATION MODAL */}
-      {showThemeModal && (
+      {/* UNIFIED MULTI-TAB SETTINGS MODAL */}
+      {showSettingsModal && (
         <div
-          onClick={() => setShowThemeModal(false)}
+          onClick={() => setShowSettingsModal(false)}
           className="fixed inset-0 bg-black/70 backdrop-blur-[2px] z-50 flex items-center justify-center p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-2xl bg-th-bg-panel border border-th-border rounded-lg shadow-2xl p-5 flex flex-col max-h-[88vh]"
+            className="w-full max-w-3xl bg-th-bg-panel border border-th-border rounded-lg shadow-2xl p-5 flex flex-col max-h-[88vh]"
           >
+            {/* Header */}
             <div className="flex items-center justify-between gap-3 border-b border-th-border pb-3 shrink-0">
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="p-1.5 rounded-md bg-th-accent/20 border border-th-accent text-th-highlight shrink-0">
-                  <Palette className="w-4 h-4" />
+                  <Settings className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
                   <h3 className="text-sm font-bold text-th-text-main truncate">
-                    Theme & Colors
+                    Settings
                   </h3>
                   <p className="text-[11px] text-th-text-muted">
-                    Choose a highlight preset or customize every UI color (saved in ~/.config/orchestrator/settings.json)
+                    Appearance & themes, default tools, and workspace behavior (saved in ~/.config/orchestrator/settings.json)
                   </p>
                 </div>
               </div>
               <button
                 type="button"
-                onClick={() => setShowThemeModal(false)}
+                onClick={() => setShowSettingsModal(false)}
                 className="text-th-text-muted hover:text-th-text-main transition cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto py-4 space-y-5 pr-1">
-              {/* Quick Highlight Color Presets */}
-              <div className="space-y-2">
-                <div className="text-xs font-semibold text-th-text-main">
-                  Highlight Color Presets
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {HIGHLIGHT_PRESETS.map((preset) => {
-                    const isActive =
-                      themeColors.highlight.toLowerCase() === preset.highlight.toLowerCase() &&
-                      themeColors.accent.toLowerCase() === preset.accent.toLowerCase();
-                    return (
-                      <button
-                        key={preset.name}
-                        type="button"
-                        onClick={() =>
-                          handleUpdateTheme({
-                            highlight: preset.highlight,
-                            accent: preset.accent,
-                          })
-                        }
-                        className={`h-8 px-3 rounded-md border text-xs font-medium flex items-center gap-2 transition cursor-pointer ${
-                          isActive
-                            ? "bg-th-accent/25 border-th-accent text-th-highlight"
-                            : "bg-th-bg-card hover:bg-th-border border-th-border text-th-text-main"
-                        }`}
-                      >
-                        <span
-                          className="w-3 h-3 rounded-full shrink-0 border border-white/20"
-                          style={{ backgroundColor: preset.highlight }}
-                        />
-                        <span>{preset.name}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* All Customizable Theme Colors Grid */}
-              <div className="space-y-2">
-                <div className="text-xs font-semibold text-th-text-main">
-                  All Colors
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {THEME_COLOR_FIELDS.map((field) => {
-                    const val = themeColors[field.key] || DEFAULT_THEME[field.key];
-                    const isModified =
-                      val.toLowerCase() !== DEFAULT_THEME[field.key].toLowerCase();
-                    return (
-                      <div
-                        key={field.key}
-                        className="p-2.5 rounded-md bg-th-bg-input border border-th-border flex items-center justify-between gap-2.5"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <div className="text-xs font-medium text-th-text-main flex items-center gap-1.5">
-                            <span className="truncate">{field.label}</span>
-                            {isModified && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  handleUpdateTheme({
-                                    [field.key]: DEFAULT_THEME[field.key],
-                                  })
-                                }
-                                title={`Reset to default (${DEFAULT_THEME[field.key]})`}
-                                className="text-[10px] text-th-highlight hover:underline cursor-pointer shrink-0"
-                              >
-                                Reset
-                              </button>
-                            )}
-                          </div>
-                          <div className="text-[11px] text-th-text-muted truncate">
-                            {field.desc}
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <input
-                            type="color"
-                            value={/^#[0-9a-fA-F]{6}$/.test(val) ? val : DEFAULT_THEME[field.key]}
-                            onChange={(e) =>
-                              handleUpdateTheme({ [field.key]: e.target.value })
-                            }
-                            className="w-7 h-7 rounded border border-th-border bg-transparent cursor-pointer p-0"
-                          />
-                          <input
-                            type="text"
-                            value={val}
-                            onChange={(e) =>
-                              handleUpdateTheme({ [field.key]: e.target.value })
-                            }
-                            className="w-20 h-7 px-2 rounded bg-th-bg-panel border border-th-border text-xs font-mono text-th-text-main focus:outline-none focus:border-th-accent select-text"
-                          />
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between gap-2 pt-3 border-t border-th-border shrink-0">
+            {/* Settings Tabs Bar */}
+            <div className="flex items-center gap-1.5 pt-3 pb-2 border-b border-th-border shrink-0 overflow-x-auto">
               <button
                 type="button"
-                onClick={handleResetTheme}
-                className="h-8 px-3 rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-xs font-medium text-th-text-main flex items-center gap-1.5 transition cursor-pointer"
+                onClick={() => setSettingsTab("appearance")}
+                className={`h-8 px-3 rounded-md text-xs font-medium flex items-center gap-2 transition cursor-pointer ${
+                  settingsTab === "appearance"
+                    ? "bg-th-accent/25 border border-th-accent text-th-highlight"
+                    : "bg-th-bg-input hover:bg-th-bg-card border border-th-border text-th-text-muted hover:text-th-text-main"
+                }`}
               >
-                <RotateCcw className="w-3.5 h-3.5 text-th-text-muted" />
-                <span>Reset All to Default</span>
+                <Palette className="w-3.5 h-3.5" />
+                <span>Appearance & Themes</span>
               </button>
 
               <button
                 type="button"
-                onClick={() => setShowThemeModal(false)}
+                onClick={() => setSettingsTab("defaults")}
+                className={`h-8 px-3 rounded-md text-xs font-medium flex items-center gap-2 transition cursor-pointer ${
+                  settingsTab === "defaults"
+                    ? "bg-th-accent/25 border border-th-accent text-th-highlight"
+                    : "bg-th-bg-input hover:bg-th-bg-card border border-th-border text-th-text-muted hover:text-th-text-main"
+                }`}
+              >
+                <Code2 className="w-3.5 h-3.5" />
+                <span>Default Tools & Terminal</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setRootInput(projectsRoot);
+                  setSettingsTab("workspace");
+                }}
+                className={`h-8 px-3 rounded-md text-xs font-medium flex items-center gap-2 transition cursor-pointer ${
+                  settingsTab === "workspace"
+                    ? "bg-th-accent/25 border border-th-accent text-th-highlight"
+                    : "bg-th-bg-input hover:bg-th-bg-card border border-th-border text-th-text-muted hover:text-th-text-main"
+                }`}
+              >
+                <FolderOpen className="w-3.5 h-3.5" />
+                <span>Workspace & Startup</span>
+              </button>
+            </div>
+
+            {/* Tab Content Body */}
+            <div className="flex-1 overflow-y-auto py-4 space-y-5 pr-1">
+              {settingsTab === "appearance" && (
+                <>
+                  {/* Built-in & Saved Custom Themes */}
+                  <div className="space-y-3 p-3.5 rounded-md bg-th-bg-input border border-th-border">
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-semibold text-th-text-main">
+                          Themes & Saved Presets
+                        </div>
+                        <div className="text-[11px] text-th-text-muted">
+                          Switch between built-in full themes or save your current color palette as a reusable theme
+                        </div>
+                      </div>
+
+                      {/* Save Current Colors as New Theme */}
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          value={newThemeName}
+                          onChange={(e) => setNewThemeName(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") handleSaveNewCustomTheme();
+                          }}
+                          placeholder="New theme name..."
+                          className={`w-44 select-text ${INPUT_BASE}`}
+                        />
+                        <button
+                          type="button"
+                          onClick={handleSaveNewCustomTheme}
+                          disabled={!newThemeName.trim()}
+                          className={`h-8 px-3 rounded-md text-xs font-semibold whitespace-nowrap transition cursor-pointer ${BTN_GREEN}`}
+                        >
+                          Save Theme
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Built-in Full Themes */}
+                    <div className="space-y-1.5">
+                      <div className="text-[11px] font-medium text-th-text-muted">
+                        Built-in Themes
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {BUILTIN_FULL_THEMES.map((preset) => {
+                          const isCurrent =
+                            themeColors.bgApp.toLowerCase() === preset.colors.bgApp.toLowerCase() &&
+                            themeColors.bgPanel.toLowerCase() === preset.colors.bgPanel.toLowerCase() &&
+                            themeColors.highlight.toLowerCase() === preset.colors.highlight.toLowerCase();
+                          return (
+                            <button
+                              key={preset.name}
+                              type="button"
+                              onClick={() => handleApplyFullTheme(preset.colors)}
+                              className={`h-8 px-3 rounded-md border text-xs font-medium flex items-center gap-2 transition cursor-pointer ${
+                                isCurrent
+                                  ? "bg-th-accent/25 border-th-accent text-th-highlight"
+                                  : "bg-th-bg-card hover:bg-th-border border-th-border text-th-text-main"
+                              }`}
+                            >
+                              <span className="flex items-center -space-x-1">
+                                <span
+                                  className="w-3 h-3 rounded-full border border-white/20"
+                                  style={{ backgroundColor: preset.colors.bgApp }}
+                                />
+                                <span
+                                  className="w-3 h-3 rounded-full border border-white/20"
+                                  style={{ backgroundColor: preset.colors.highlight }}
+                                />
+                              </span>
+                              <span>{preset.name}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* User's Saved Custom Themes */}
+                    {savedThemes.length > 0 && (
+                      <div className="space-y-1.5 pt-2 border-t border-th-border">
+                        <div className="text-[11px] font-medium text-th-text-muted">
+                          Your Saved Themes ({savedThemes.length})
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          {savedThemes.map((saved) => {
+                            const isCurrent =
+                              themeColors.bgApp.toLowerCase() === saved.colors.bgApp.toLowerCase() &&
+                              themeColors.bgPanel.toLowerCase() === saved.colors.bgPanel.toLowerCase() &&
+                              themeColors.highlight.toLowerCase() === saved.colors.highlight.toLowerCase() &&
+                              themeColors.accent.toLowerCase() === saved.colors.accent.toLowerCase();
+                            return (
+                              <div
+                                key={saved.id}
+                                className={`h-8 pl-2.5 pr-1.5 rounded-md border text-xs font-medium flex items-center gap-1.5 transition ${
+                                  isCurrent
+                                    ? "bg-th-accent/25 border-th-accent text-th-highlight"
+                                    : "bg-th-bg-card border-th-border text-th-text-main"
+                                }`}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => handleApplyFullTheme(saved.colors)}
+                                  className="flex items-center gap-2 cursor-pointer"
+                                >
+                                  <span className="flex items-center -space-x-1">
+                                    <span
+                                      className="w-3 h-3 rounded-full border border-white/20"
+                                      style={{ backgroundColor: saved.colors.bgApp }}
+                                    />
+                                    <span
+                                      className="w-3 h-3 rounded-full border border-white/20"
+                                      style={{ backgroundColor: saved.colors.highlight }}
+                                    />
+                                  </span>
+                                  <span>{saved.name}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteSavedTheme(saved.id)}
+                                  title={`Delete saved theme "${saved.name}"`}
+                                  className="p-1 text-th-text-muted hover:text-th-danger transition cursor-pointer"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Quick Highlight Color Presets */}
+                  <div className="space-y-2">
+                    <div className="text-xs font-semibold text-th-text-main">
+                      Highlight Color Presets
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {HIGHLIGHT_PRESETS.map((preset) => {
+                        const isActive =
+                          themeColors.highlight.toLowerCase() === preset.highlight.toLowerCase() &&
+                          themeColors.accent.toLowerCase() === preset.accent.toLowerCase();
+                        return (
+                          <button
+                            key={preset.name}
+                            type="button"
+                            onClick={() =>
+                              handleUpdateTheme({
+                                highlight: preset.highlight,
+                                accent: preset.accent,
+                              })
+                            }
+                            className={`h-8 px-3 rounded-md border text-xs font-medium flex items-center gap-2 transition cursor-pointer ${
+                              isActive
+                                ? "bg-th-accent/25 border-th-accent text-th-highlight"
+                                : "bg-th-bg-card hover:bg-th-border border-th-border text-th-text-main"
+                            }`}
+                          >
+                            <span
+                              className="w-3 h-3 rounded-full shrink-0 border border-white/20"
+                              style={{ backgroundColor: preset.highlight }}
+                            />
+                            <span>{preset.name}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* All Customizable Theme Colors Grid */}
+                  <div className="space-y-2">
+                    <div className="text-xs font-semibold text-th-text-main">
+                      Individual UI Colors
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {THEME_COLOR_FIELDS.map((field) => {
+                        const val = themeColors[field.key] || DEFAULT_THEME[field.key];
+                        const isModified =
+                          val.toLowerCase() !== DEFAULT_THEME[field.key].toLowerCase();
+                        return (
+                          <div
+                            key={field.key}
+                            className="p-2.5 rounded-md bg-th-bg-input border border-th-border flex items-center justify-between gap-2.5"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="text-xs font-medium text-th-text-main flex items-center gap-1.5">
+                                <span className="truncate">{field.label}</span>
+                                {isModified && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleUpdateTheme({
+                                        [field.key]: DEFAULT_THEME[field.key],
+                                      })
+                                    }
+                                    title={`Reset to default (${DEFAULT_THEME[field.key]})`}
+                                    className="text-[10px] text-th-highlight hover:underline cursor-pointer shrink-0"
+                                  >
+                                    Reset
+                                  </button>
+                                )}
+                              </div>
+                              <div className="text-[11px] text-th-text-muted truncate">
+                                {field.desc}
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <input
+                                type="color"
+                                value={
+                                  /^#[0-9a-fA-F]{6}$/.test(val)
+                                    ? val
+                                    : DEFAULT_THEME[field.key]
+                                }
+                                onChange={(e) =>
+                                  handleUpdateTheme({ [field.key]: e.target.value })
+                                }
+                                className="w-7 h-7 rounded border border-th-border bg-transparent cursor-pointer p-0"
+                              />
+                              <input
+                                type="text"
+                                value={val}
+                                onChange={(e) =>
+                                  handleUpdateTheme({ [field.key]: e.target.value })
+                                }
+                                className="w-20 h-7 px-2 rounded bg-th-bg-panel border border-th-border text-xs font-mono text-th-text-main focus:outline-none focus:border-th-accent select-text"
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {settingsTab === "defaults" && (
+                <div className="space-y-4">
+                  <div className="p-3 rounded-md bg-th-bg-input border border-th-border text-xs text-th-text-muted">
+                    These are your <strong className="text-th-text-main">global fallback tools</strong>. You can override the IDE and Web Browser for any individual project inside that project's <strong className="text-th-highlight">Manage</strong> page.
+                  </div>
+
+                  {/* Global Default IDE Selection */}
+                  <div className="space-y-1.5 p-3.5 rounded-md bg-th-bg-input border border-th-border">
+                    <label className="text-xs font-semibold text-th-text-main flex items-center gap-1.5">
+                      <Code2 className="w-3.5 h-3.5 text-th-highlight" />
+                      <span>Global Default IDE / Code Editor</span>
+                    </label>
+                    <CustomSelect
+                      value={ideChoice}
+                      onChange={(val) =>
+                        handleSaveGlobalSettings({ ide: val as IdeChoice })
+                      }
+                      options={IDE_OPTIONS.map((opt) => ({
+                        value: opt.value,
+                        label: opt.label,
+                      }))}
+                    />
+                    {ideChoice === "custom" ? (
+                      <div className="pt-1 space-y-1">
+                        <input
+                          type="text"
+                          value={ideCustomCommand}
+                          onChange={(e) => setIdeCustomCommand(e.target.value)}
+                          onBlur={() =>
+                            handleSaveGlobalSettings({
+                              ideCustomCommand: ideCustomCommand.trim(),
+                            })
+                          }
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              handleSaveGlobalSettings({
+                                ideCustomCommand: ideCustomCommand.trim(),
+                              });
+                            }
+                          }}
+                          placeholder="e.g. /usr/local/bin/my-ide --new-window"
+                          className={`w-full font-mono select-text ${INPUT_BASE}`}
+                        />
+                        <p className="text-[11px] text-th-text-muted">
+                          The project path will be appended as the final argument.
+                        </p>
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-th-text-muted">
+                        Launches projects with{" "}
+                        <code className="text-th-highlight font-mono">
+                          {currentIdeInfo.cmdHint} &lt;project-path&gt;
+                        </code>{" "}
+                        unless overridden in Manage Project.
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Global Default Browser Selection */}
+                  <div className="space-y-1.5 p-3.5 rounded-md bg-th-bg-input border border-th-border">
+                    <label className="text-xs font-semibold text-th-text-main flex items-center gap-1.5">
+                      <Globe className="w-3.5 h-3.5 text-th-highlight" />
+                      <span>Global Default Web Browser</span>
+                    </label>
+                    <CustomSelect
+                      value={browserChoice}
+                      onChange={(val) =>
+                        handleSaveGlobalSettings({ browser: val as BrowserChoice })
+                      }
+                      options={BROWSER_OPTIONS.map((opt) => ({
+                        value: opt.value,
+                        label: opt.label,
+                      }))}
+                    />
+                    {browserChoice === "custom" ? (
+                      <div className="pt-1 space-y-1">
+                        <input
+                          type="text"
+                          value={browserCustomCommand}
+                          onChange={(e) => setBrowserCustomCommand(e.target.value)}
+                          onBlur={() =>
+                            handleSaveGlobalSettings({
+                              browserCustomCommand: browserCustomCommand.trim(),
+                            })
+                          }
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              handleSaveGlobalSettings({
+                                browserCustomCommand: browserCustomCommand.trim(),
+                              });
+                            }
+                          }}
+                          placeholder="e.g. /usr/bin/firefox --new-window"
+                          className={`w-full font-mono select-text ${INPUT_BASE}`}
+                        />
+                        <p className="text-[11px] text-th-text-muted">
+                          Project URLs will be appended as arguments.
+                        </p>
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-th-text-muted">
+                        {currentBrowserInfo.supportsProfiles
+                          ? `Supports multi-account ${currentBrowserInfo.shortLabel} profiles.`
+                          : `Opens configured project URLs in ${currentBrowserInfo.label}.`}
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Default Terminal Emulator Selection */}
+                  <div className="space-y-1.5 p-3.5 rounded-md bg-th-bg-input border border-th-border">
+                    <label className="text-xs font-semibold text-th-text-main flex items-center gap-1.5">
+                      <Terminal className="w-3.5 h-3.5 text-th-highlight" />
+                      <span>Terminal Emulator (Host Shell, Container Shell & SSH)</span>
+                    </label>
+                    <CustomSelect
+                      value={terminalChoice}
+                      onChange={(val) =>
+                        handleSaveGlobalSettings({ terminal: val as TerminalChoice })
+                      }
+                      options={TERMINAL_OPTIONS.map((opt) => ({
+                        value: opt.value,
+                        label: opt.label,
+                      }))}
+                    />
+                    {terminalChoice === "custom" ? (
+                      <div className="pt-1 space-y-1">
+                        <input
+                          type="text"
+                          value={terminalCustomCommand}
+                          onChange={(e) => setTerminalCustomCommand(e.target.value)}
+                          onBlur={() =>
+                            handleSaveGlobalSettings({
+                              terminalCustomCommand: terminalCustomCommand.trim(),
+                            })
+                          }
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              handleSaveGlobalSettings({
+                                terminalCustomCommand: terminalCustomCommand.trim(),
+                              });
+                            }
+                          }}
+                          placeholder="e.g. /usr/bin/alacritty -e"
+                          className={`w-full font-mono select-text ${INPUT_BASE}`}
+                        />
+                        <p className="text-[11px] text-th-text-muted">
+                          Executed with <code>bash -c "&lt;command&gt;"</code>.
+                        </p>
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-th-text-muted">
+                        Used when opening Host Terminal, Docker Container interactive shells, and SSH sessions.
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {settingsTab === "workspace" && (
+                <div className="space-y-4">
+                  {/* Projects Root Directory */}
+                  <div className="space-y-2 p-3.5 rounded-md bg-th-bg-input border border-th-border">
+                    <label className="text-xs font-semibold text-th-text-main flex items-center gap-1.5">
+                      <FolderOpen className="w-3.5 h-3.5 text-th-highlight" />
+                      <span>Root Projects Directory</span>
+                    </label>
+                    <p className="text-[11px] text-th-text-muted">
+                      All subdirectories inside this folder are scanned automatically for Docker Compose stacks, Git repositories, and project URLs.
+                    </p>
+                    <div className="flex items-center gap-2 pt-1">
+                      <input
+                        type="text"
+                        value={rootInput || projectsRoot}
+                        onChange={(e) => setRootInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") handleSaveProjectsRoot();
+                        }}
+                        placeholder="~/Projects"
+                        className={`flex-1 font-mono select-text ${INPUT_BASE}`}
+                      />
+                      <button
+                        type="button"
+                        onClick={handleSaveProjectsRoot}
+                        className={`h-8 px-3 rounded-md text-xs font-semibold cursor-pointer ${BTN_GREEN}`}
+                      >
+                        Update Folder
+                      </button>
+                    </div>
+                    {rootError && (
+                      <p className="text-xs text-th-danger">{rootError}</p>
+                    )}
+                  </div>
+
+                  {/* Default Startup Behavior for New Projects */}
+                  <div className="space-y-3 p-3.5 rounded-md bg-th-bg-input border border-th-border">
+                    <div>
+                      <div className="text-xs font-semibold text-th-text-main">
+                        Default Activation Steps for Newly Discovered Projects
+                      </div>
+                      <div className="text-[11px] text-th-text-muted">
+                        Initial startup checkboxes assigned to new projects found in your Projects directory
+                      </div>
+                    </div>
+
+                    <div className="space-y-2.5 text-xs">
+                      <label className="flex items-start gap-2.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={defaultStartup.stopOthersOnSwitch}
+                          onChange={(e) =>
+                            handleSaveGlobalSettings({
+                              defaultStartup: {
+                                ...defaultStartup,
+                                stopOthersOnSwitch: e.target.checked,
+                              },
+                            })
+                          }
+                          className="mt-0.5 w-4 h-4 accent-th-accent"
+                        />
+                        <div>
+                          <div className="font-medium text-th-text-main">
+                            Stop other running Docker projects first
+                          </div>
+                          <div className="text-th-text-muted text-[11px]">
+                            Prevents port conflicts (80, 3306, 8080) when switching projects
+                          </div>
+                        </div>
+                      </label>
+
+                      <label className="flex items-start gap-2.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={defaultStartup.startDockerOnSwitch}
+                          onChange={(e) =>
+                            handleSaveGlobalSettings({
+                              defaultStartup: {
+                                ...defaultStartup,
+                                startDockerOnSwitch: e.target.checked,
+                              },
+                            })
+                          }
+                          className="mt-0.5 w-4 h-4 accent-th-accent"
+                        />
+                        <div>
+                          <div className="font-medium text-th-text-main">
+                            Start Docker Compose containers automatically
+                          </div>
+                        </div>
+                      </label>
+
+                      <label className="flex items-start gap-2.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(defaultStartup.openIdeOnSwitch)}
+                          onChange={(e) =>
+                            handleSaveGlobalSettings({
+                              defaultStartup: {
+                                ...defaultStartup,
+                                openIdeOnSwitch: e.target.checked,
+                              },
+                            })
+                          }
+                          className="mt-0.5 w-4 h-4 accent-th-accent"
+                        />
+                        <div>
+                          <div className="font-medium text-th-text-main">
+                            Open project in configured IDE on Activate
+                          </div>
+                        </div>
+                      </label>
+
+                      <label className="flex items-start gap-2.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(defaultStartup.openBrowserOnSwitch)}
+                          onChange={(e) =>
+                            handleSaveGlobalSettings({
+                              defaultStartup: {
+                                ...defaultStartup,
+                                openBrowserOnSwitch: e.target.checked,
+                              },
+                            })
+                          }
+                          className="mt-0.5 w-4 h-4 accent-th-accent"
+                        />
+                        <div>
+                          <div className="font-medium text-th-text-main">
+                            Open configured Web Browser with project URLs on Activate
+                          </div>
+                        </div>
+                      </label>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Footer */}
+            <div className="flex items-center justify-between gap-2 pt-3 border-t border-th-border shrink-0">
+              {settingsTab === "appearance" ? (
+                <button
+                  type="button"
+                  onClick={handleResetTheme}
+                  className="h-8 px-3 rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-xs font-medium text-th-text-main flex items-center gap-1.5 transition cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5 text-th-text-muted" />
+                  <span>Reset Colors to Default</span>
+                </button>
+              ) : (
+                <div />
+              )}
+
+              <button
+                type="button"
+                onClick={() => setShowSettingsModal(false)}
                 className={`h-8 px-4 rounded-md text-xs font-semibold transition cursor-pointer ${BTN_GREEN}`}
               >
                 Done
@@ -1239,7 +2045,7 @@ export default function App() {
                 </div>
               </div>
               <p>
-                Manage Docker stacks, launch PhpStorm windows, open project-specific Google Chrome profiles, connect via SSH, and run background container/host tasks in one click.
+                Manage Docker stacks, launch IDE windows, open project-specific browser profiles, connect via SSH, and run background container/host tasks in one click.
               </p>
             </div>
 
@@ -1262,7 +2068,7 @@ export default function App() {
         onMouseDown={handleTitlebarMouseDown}
         className="h-9 bg-th-bg-input border-b border-th-border px-2.5 flex items-center justify-between shrink-0 select-none"
       >
-        {/* Left: Menu Dropdown */}
+        {/* Left: Menu Dropdown (Only Settings, About, Exit) */}
         <div ref={menuRef} className="relative flex items-center gap-2" data-no-drag>
           <button
             type="button"
@@ -1284,12 +2090,12 @@ export default function App() {
                 type="button"
                 onClick={() => {
                   setMenuOpen(false);
-                  setShowThemeModal(true);
+                  setShowSettingsModal(true);
                 }}
                 className="w-full px-3 py-2 text-left text-xs text-th-text-main hover:bg-th-bg-card flex items-center gap-2.5 transition cursor-pointer"
               >
-                <Palette className="w-3.5 h-3.5 text-th-highlight shrink-0" />
-                <span>Theme & Colors</span>
+                <Settings className="w-3.5 h-3.5 text-th-highlight shrink-0" />
+                <span>Settings</span>
               </button>
 
               <button
@@ -1552,6 +2358,8 @@ export default function App() {
               <div className="divide-y divide-th-bg-card">
                 {filteredProjects.map((proj) => {
                   const isBusy = busyProject === proj.name;
+                  const projIde = getProjectIdeInfo(proj);
+                  const projBrowser = getProjectBrowserInfo(proj);
                   const activeProfile = chromeProfiles.find(
                     (c) => c.directory === (proj.config.chromeProfile || "Default")
                   );
@@ -1653,7 +2461,7 @@ export default function App() {
                         </div>
                       </div>
 
-                      {/* Col 2: Chrome Profile, Primary URL (Green), and Git Remote */}
+                      {/* Col 2: IDE/Browser Profile, Primary URL (Green), and Git Remote */}
                       <div className="md:col-span-3 min-w-0 text-xs pl-7 md:pl-0">
                         {primaryUrl ? (
                           <div className="truncate text-th-highlight font-mono">
@@ -1663,7 +2471,10 @@ export default function App() {
                           <div className="text-[#484f58]">No URL configured</div>
                         )}
                         <div className="text-[11px] text-th-text-muted truncate mt-0.5">
-                          Chrome: {activeProfile?.name || "Default"}
+                          IDE: {projIde.shortLabel} •{" "}
+                          {projBrowser.supportsProfiles
+                            ? `${projBrowser.shortLabel} (${activeProfile?.name || "Default"})`
+                            : projBrowser.shortLabel}
                         </div>
                         {proj.gitRemote && (
                           <div
@@ -1713,8 +2524,8 @@ export default function App() {
                           disabled={proj.isPhpStormOpen || isAnyBusy}
                           title={
                             proj.isPhpStormOpen
-                              ? "Already open in PhpStorm"
-                              : "Open in PhpStorm"
+                              ? `Already open in ${projIde.shortLabel}`
+                              : `Open in ${projIde.shortLabel}`
                           }
                           className={`h-8 whitespace-nowrap shrink-0 px-2.5 rounded-md border text-xs font-medium flex items-center gap-1.5 transition ${
                             proj.isPhpStormOpen
@@ -1723,17 +2534,21 @@ export default function App() {
                           }`}
                         >
                           <Code2 className="w-3.5 h-3.5 shrink-0" />
-                          <span>{proj.isPhpStormOpen ? "IDE Open" : "PhpStorm"}</span>
+                          <span>{proj.isPhpStormOpen ? "IDE Open" : projIde.shortLabel}</span>
                         </button>
 
                         <button
                           onClick={() => handleOpenChrome(proj)}
                           disabled={isAnyBusy}
-                          title={`Open Chrome (${activeProfile?.name || "Default"})`}
+                          title={
+                            projBrowser.supportsProfiles
+                              ? `Open ${projBrowser.shortLabel} (${activeProfile?.name || "Default"})`
+                              : `Open ${projBrowser.shortLabel}`
+                          }
                           className="h-8 whitespace-nowrap shrink-0 px-2.5 rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-th-text-main text-xs font-medium flex items-center gap-1.5 transition cursor-pointer"
                         >
                           <Globe className="w-3.5 h-3.5 shrink-0 text-th-text-muted" />
-                          <span>Chrome</span>
+                          <span>{projBrowser.shortLabel}</span>
                         </button>
 
                         <button
@@ -1757,7 +2572,7 @@ export default function App() {
                         <button
                           onClick={() => setSelectedName(proj.name)}
                           disabled={isAnyBusy}
-                          title="Configure startup steps, Chrome profile, URLs, SSH sessions, and working directories for commands"
+                          title="Configure startup steps, IDE, Browser, URLs, SSH sessions, and working directories for commands"
                           className="h-8 whitespace-nowrap shrink-0 px-2.5 rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-th-text-main text-xs font-medium flex items-center gap-1.5 transition cursor-pointer"
                         >
                           <Settings2 className="w-3.5 h-3.5 shrink-0 text-th-text-muted" />
@@ -1772,376 +2587,474 @@ export default function App() {
           </div>
         ) : (
           /* VIEW 2: FULL-WIDTH RESPONSIVE MANAGE PROJECT PAGE */
-          <div className="flex-1 overflow-y-auto p-4 sm:p-6">
-            <div className="w-full space-y-5">
-              {/* Project Status & Action Header Card */}
-              <div className="bg-th-bg-panel border border-th-border rounded-lg p-4 sm:p-5 flex flex-col gap-4">
-                <div className="flex flex-col xl:flex-row xl:items-start xl:justify-between gap-4">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2.5">
-                      <h1 className="text-lg sm:text-xl font-bold text-white truncate">
-                        {selectedProject.name}
-                      </h1>
-                      {selectedProject.isRunning ? (
-                        <span className="px-2.5 py-0.5 rounded text-xs font-semibold bg-th-accent/20 text-th-highlight border border-th-accent shrink-0">
-                          ACTIVE ({selectedProject.runningContainers.length} containers running)
-                        </span>
-                      ) : selectedProject.hasDockerCompose ? (
-                        <span className="px-2.5 py-0.5 rounded text-xs bg-th-bg-card text-th-text-muted border border-th-border shrink-0">
-                          Docker Stopped
-                        </span>
-                      ) : (
-                        <span className="px-2.5 py-0.5 rounded text-xs bg-th-bg-card text-th-text-muted border border-th-border shrink-0">
-                          No Docker Compose
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-xs text-th-text-muted font-mono mt-1 break-all">
-                      {selectedProject.path}
-                    </p>
-                    {selectedProject.gitRemote && (
-                      <p className="text-xs text-th-text-muted font-mono mt-1 flex items-center gap-1.5 break-all">
-                        <GitBranch className="w-3.5 h-3.5 text-th-highlight shrink-0" />
-                        <span>{selectedProject.gitRemote}</span>
-                      </p>
-                    )}
-                    <p className="text-xs text-th-highlight mt-1.5">
-                      <strong>On Activate:</strong> {getSwitchSummary(selectedProject)}
-                    </p>
-                  </div>
+          (() => {
+            const selectedProjIde = getProjectIdeInfo(selectedProject);
+            const selectedProjBrowser = getProjectBrowserInfo(selectedProject);
+            return (
+              <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+                <div className="w-full space-y-5">
+                  {/* Project Status & Action Header Card */}
+                  <div className="bg-th-bg-panel border border-th-border rounded-lg p-4 sm:p-5 flex flex-col gap-4">
+                    <div className="flex flex-col xl:flex-row xl:items-start xl:justify-between gap-4">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <h1 className="text-lg sm:text-xl font-bold text-white truncate">
+                            {selectedProject.name}
+                          </h1>
+                          {selectedProject.isRunning ? (
+                            <span className="px-2.5 py-0.5 rounded text-xs font-semibold bg-th-accent/20 text-th-highlight border border-th-accent shrink-0">
+                              ACTIVE ({selectedProject.runningContainers.length} containers running)
+                            </span>
+                          ) : selectedProject.hasDockerCompose ? (
+                            <span className="px-2.5 py-0.5 rounded text-xs bg-th-bg-card text-th-text-muted border border-th-border shrink-0">
+                              Docker Stopped
+                            </span>
+                          ) : (
+                            <span className="px-2.5 py-0.5 rounded text-xs bg-th-bg-card text-th-text-muted border border-th-border shrink-0">
+                              No Docker Compose
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-th-text-muted font-mono mt-1 break-all">
+                          {selectedProject.path}
+                        </p>
+                        {selectedProject.gitRemote && (
+                          <p className="text-xs text-th-text-muted font-mono mt-1 flex items-center gap-1.5 break-all">
+                            <GitBranch className="w-3.5 h-3.5 text-th-highlight shrink-0" />
+                            <span>{selectedProject.gitRemote}</span>
+                          </p>
+                        )}
+                        <p className="text-xs text-th-highlight mt-1.5">
+                          <strong>On Activate:</strong> {getSwitchSummary(selectedProject)}
+                        </p>
+                      </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    {selectedProject.isRunning ? (
-                      <>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {selectedProject.isRunning ? (
+                          <>
+                            <button
+                              onClick={() => handleRequestStopDocker(selectedProject)}
+                              disabled={isAnyBusy}
+                              className={`h-8 whitespace-nowrap shrink-0 flex items-center gap-1.5 px-3.5 rounded-md text-xs font-medium transition cursor-pointer ${BTN_RED}`}
+                            >
+                              <Square className="w-3.5 h-3.5 shrink-0" />
+                              <span>
+                                {busyProject === selectedProject.name
+                                  ? "Stopping..."
+                                  : "Stop"}
+                              </span>
+                            </button>
+                            <button
+                              onClick={() => handleSwitchProject(selectedProject.name)}
+                              disabled={isAnyBusy}
+                              title={`Re-open ${selectedProjIde.shortLabel} (if not open), ${selectedProjBrowser.shortLabel} URLs, and run startup commands`}
+                              className={`h-8 whitespace-nowrap shrink-0 flex items-center gap-1.5 px-3.5 rounded-md text-xs font-medium transition cursor-pointer ${BTN_GREEN}`}
+                            >
+                              <Play className="w-3.5 h-3.5 shrink-0" />
+                              <span>Launch IDE & Browser</span>
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            onClick={() => handleSwitchProject(selectedProject.name)}
+                            disabled={isAnyBusy}
+                            className={`h-8 whitespace-nowrap shrink-0 flex items-center gap-1.5 px-4 rounded-md text-xs font-semibold transition cursor-pointer ${BTN_GREEN}`}
+                          >
+                            <Play className="w-3.5 h-3.5 shrink-0" />
+                            <span>
+                              {busyProject === selectedProject.name
+                                ? "Activating..."
+                                : "Activate"}
+                            </span>
+                          </button>
+                        )}
+
                         <button
-                          onClick={() => handleRequestStopDocker(selectedProject)}
-                          disabled={isAnyBusy}
-                          className={`h-8 whitespace-nowrap shrink-0 flex items-center gap-1.5 px-3.5 rounded-md text-xs font-medium transition cursor-pointer ${BTN_RED}`}
+                          onClick={() => handleOpenPhpStorm(selectedProject.name)}
+                          disabled={selectedProject.isPhpStormOpen || isAnyBusy}
+                          title={
+                            selectedProject.isPhpStormOpen
+                              ? `Already open in ${selectedProjIde.shortLabel}`
+                              : `Open in ${selectedProjIde.shortLabel}`
+                          }
+                          className={`h-8 whitespace-nowrap shrink-0 flex items-center gap-1.5 px-3 rounded-md border text-xs font-medium transition ${
+                            selectedProject.isPhpStormOpen
+                              ? "bg-th-bg-panel border-th-bg-card text-[#484f58] cursor-not-allowed"
+                              : "bg-th-bg-card hover:bg-th-border border-th-border text-th-text-main cursor-pointer"
+                          }`}
                         >
-                          <Square className="w-3.5 h-3.5 shrink-0" />
+                          <Code2 className="w-3.5 h-3.5 shrink-0" />
                           <span>
-                            {busyProject === selectedProject.name
-                              ? "Stopping..."
-                              : "Stop"}
+                            {selectedProject.isPhpStormOpen
+                              ? "IDE Open"
+                              : selectedProjIde.shortLabel}
                           </span>
                         </button>
+
                         <button
-                          onClick={() => handleSwitchProject(selectedProject.name)}
+                          onClick={() => handleOpenTerminal(selectedProject.name)}
                           disabled={isAnyBusy}
-                          title="Re-open PhpStorm (if not open), Chrome URLs, and run startup commands"
-                          className={`h-8 whitespace-nowrap shrink-0 flex items-center gap-1.5 px-3.5 rounded-md text-xs font-medium transition cursor-pointer ${BTN_GREEN}`}
+                          className="h-8 whitespace-nowrap shrink-0 flex items-center gap-1.5 px-3 rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-th-text-main text-xs font-medium transition cursor-pointer"
                         >
-                          <Play className="w-3.5 h-3.5 shrink-0" />
-                          <span>Launch IDE & Browser</span>
+                          <Terminal className="w-3.5 h-3.5 shrink-0" />
+                          <span>Host Terminal</span>
                         </button>
-                      </>
-                    ) : (
-                      <button
-                        onClick={() => handleSwitchProject(selectedProject.name)}
-                        disabled={isAnyBusy}
-                        className={`h-8 whitespace-nowrap shrink-0 flex items-center gap-1.5 px-4 rounded-md text-xs font-semibold transition cursor-pointer ${BTN_GREEN}`}
-                      >
-                        <Play className="w-3.5 h-3.5 shrink-0" />
-                        <span>
-                          {busyProject === selectedProject.name
-                            ? "Activating..."
-                            : "Activate"}
-                        </span>
-                      </button>
-                    )}
 
-                    <button
-                      onClick={() => handleOpenPhpStorm(selectedProject.name)}
-                      disabled={selectedProject.isPhpStormOpen || isAnyBusy}
-                      title={
-                        selectedProject.isPhpStormOpen
-                          ? "Already open in PhpStorm"
-                          : "Open in PhpStorm"
-                      }
-                      className={`h-8 whitespace-nowrap shrink-0 flex items-center gap-1.5 px-3 rounded-md border text-xs font-medium transition ${
-                        selectedProject.isPhpStormOpen
-                          ? "bg-th-bg-panel border-th-bg-card text-[#484f58] cursor-not-allowed"
-                          : "bg-th-bg-card hover:bg-th-border border-th-border text-th-text-main cursor-pointer"
-                      }`}
-                    >
-                      <Code2 className="w-3.5 h-3.5 shrink-0" />
-                      <span>
-                        {selectedProject.isPhpStormOpen ? "IDE Open" : "PhpStorm"}
-                      </span>
-                    </button>
-
-                    <button
-                      onClick={() => handleOpenTerminal(selectedProject.name)}
-                      disabled={isAnyBusy}
-                      className="h-8 whitespace-nowrap shrink-0 flex items-center gap-1.5 px-3 rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-th-text-main text-xs font-medium transition cursor-pointer"
-                    >
-                      <Terminal className="w-3.5 h-3.5 shrink-0" />
-                      <span>Host Terminal</span>
-                    </button>
-
-                    <button
-                      onClick={() => handleOpenNotesModal(selectedProject)}
-                      disabled={isAnyBusy}
-                      title={
-                        selectedProject.config.notes?.trim()
-                          ? `Notes: ${selectedProject.config.notes}`
-                          : "Add or view project notes"
-                      }
-                      className="h-8 whitespace-nowrap shrink-0 flex items-center gap-1.5 px-3 rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-th-text-main text-xs font-medium transition cursor-pointer"
-                    >
-                      <StickyNote
-                        className={`w-3.5 h-3.5 shrink-0 ${
-                          selectedProject.config.notes?.trim()
-                            ? "text-th-highlight"
-                            : "text-th-text-muted"
-                        }`}
-                      />
-                      <span>Notes</span>
-                    </button>
-
-                    {/* SSH Access: Single button if 1 session, Dropdown menu if 2+ sessions */}
-                    {(selectedProject.config.sshSessions || []).length === 1 && (
-                      <button
-                        onClick={() =>
-                          handleOpenSsh(
-                            selectedProject.name,
-                            selectedProject.config.sshSessions![0]
-                          )
-                        }
-                        disabled={isAnyBusy}
-                        title={`Launch SSH: ${selectedProject.config.sshSessions![0].command}`}
-                        className="h-8 whitespace-nowrap shrink-0 flex items-center gap-1.5 px-3 rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-th-text-main text-xs font-medium transition cursor-pointer"
-                      >
-                        <KeyRound className="w-3.5 h-3.5 shrink-0 text-th-highlight" />
-                        <span>
-                          {selectedProject.config.sshSessions![0].label
-                            ? `SSH (${selectedProject.config.sshSessions![0].label})`
-                            : "SSH Access"}
-                        </span>
-                      </button>
-                    )}
-
-                    {(selectedProject.config.sshSessions || []).length > 1 && (
-                      <div ref={sshDropdownRef} className="relative shrink-0">
                         <button
-                          type="button"
-                          onClick={() => setSshDropdownOpen((prev) => !prev)}
+                          onClick={() => handleOpenNotesModal(selectedProject)}
                           disabled={isAnyBusy}
-                          title="Choose an SSH session to launch"
-                          className="h-8 whitespace-nowrap flex items-center gap-1.5 px-3 rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-th-text-main text-xs font-medium transition cursor-pointer"
+                          title={
+                            selectedProject.config.notes?.trim()
+                              ? `Notes: ${selectedProject.config.notes}`
+                              : "Add or view project notes"
+                          }
+                          className="h-8 whitespace-nowrap shrink-0 flex items-center gap-1.5 px-3 rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-th-text-main text-xs font-medium transition cursor-pointer"
                         >
-                          <KeyRound className="w-3.5 h-3.5 shrink-0 text-th-highlight" />
-                          <span>
-                            SSH Access ({(selectedProject.config.sshSessions || []).length})
-                          </span>
-                          <ChevronDown
-                            className={`w-3.5 h-3.5 text-th-text-muted transition-transform ${
-                              sshDropdownOpen ? "rotate-180" : ""
+                          <StickyNote
+                            className={`w-3.5 h-3.5 shrink-0 ${
+                              selectedProject.config.notes?.trim()
+                                ? "text-th-highlight"
+                                : "text-th-text-muted"
                             }`}
                           />
+                          <span>Notes</span>
                         </button>
 
-                        {sshDropdownOpen && (
-                          <div className="absolute right-0 top-full mt-1.5 z-40 w-64 rounded-md bg-th-bg-panel border border-th-border shadow-2xl py-1 divide-y divide-th-bg-card">
-                            {(selectedProject.config.sshSessions || []).map(
-                              (ssh, idx) => (
-                                <button
-                                  key={ssh.id}
-                                  type="button"
-                                  onClick={() => {
-                                    setSshDropdownOpen(false);
-                                    handleOpenSsh(selectedProject.name, ssh);
-                                  }}
-                                  className="w-full px-3 py-2 text-left hover:bg-th-bg-card transition flex items-start gap-2.5 cursor-pointer"
-                                >
-                                  <KeyRound className="w-3.5 h-3.5 text-th-highlight shrink-0 mt-0.5" />
-                                  <div className="min-w-0 flex-1">
-                                    <div className="text-xs font-semibold text-th-text-main truncate">
-                                      {ssh.label || `SSH Session #${idx + 1}`}
-                                    </div>
-                                    <div className="text-[11px] text-th-text-muted font-mono truncate">
-                                      {ssh.command}
-                                    </div>
-                                  </div>
-                                </button>
+                        {/* SSH Access: Single button if 1 session, Dropdown menu if 2+ sessions */}
+                        {(selectedProject.config.sshSessions || []).length === 1 && (
+                          <button
+                            onClick={() =>
+                              handleOpenSsh(
+                                selectedProject.name,
+                                selectedProject.config.sshSessions![0]
                               )
+                            }
+                            disabled={isAnyBusy}
+                            title={`Launch SSH: ${selectedProject.config.sshSessions![0].command}`}
+                            className="h-8 whitespace-nowrap shrink-0 flex items-center gap-1.5 px-3 rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-th-text-main text-xs font-medium transition cursor-pointer"
+                          >
+                            <KeyRound className="w-3.5 h-3.5 shrink-0 text-th-highlight" />
+                            <span>
+                              {selectedProject.config.sshSessions![0].label
+                                ? `SSH (${selectedProject.config.sshSessions![0].label})`
+                                : "SSH Access"}
+                            </span>
+                          </button>
+                        )}
+
+                        {(selectedProject.config.sshSessions || []).length > 1 && (
+                          <div ref={sshDropdownRef} className="relative shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => setSshDropdownOpen((prev) => !prev)}
+                              disabled={isAnyBusy}
+                              title="Choose an SSH session to launch"
+                              className="h-8 whitespace-nowrap flex items-center gap-1.5 px-3 rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-th-text-main text-xs font-medium transition cursor-pointer"
+                            >
+                              <KeyRound className="w-3.5 h-3.5 shrink-0 text-th-highlight" />
+                              <span>
+                                SSH Access ({(selectedProject.config.sshSessions || []).length})
+                              </span>
+                              <ChevronDown
+                                className={`w-3.5 h-3.5 text-th-text-muted transition-transform ${
+                                  sshDropdownOpen ? "rotate-180" : ""
+                                }`}
+                              />
+                            </button>
+
+                            {sshDropdownOpen && (
+                              <div className="absolute right-0 top-full mt-1.5 z-40 w-64 rounded-md bg-th-bg-panel border border-th-border shadow-2xl py-1 divide-y divide-th-bg-card">
+                                {(selectedProject.config.sshSessions || []).map(
+                                  (ssh, idx) => (
+                                    <button
+                                      key={ssh.id}
+                                      type="button"
+                                      onClick={() => {
+                                        setSshDropdownOpen(false);
+                                        handleOpenSsh(selectedProject.name, ssh);
+                                      }}
+                                      className="w-full px-3 py-2 text-left hover:bg-th-bg-card transition flex items-start gap-2.5 cursor-pointer"
+                                    >
+                                      <KeyRound className="w-3.5 h-3.5 text-th-highlight shrink-0 mt-0.5" />
+                                      <div className="min-w-0 flex-1">
+                                        <div className="text-xs font-semibold text-th-text-main truncate">
+                                          {ssh.label || `SSH Session #${idx + 1}`}
+                                        </div>
+                                        <div className="text-[11px] text-th-text-muted font-mono truncate">
+                                          {ssh.command}
+                                        </div>
+                                      </div>
+                                    </button>
+                                  )
+                                )}
+                              </div>
                             )}
                           </div>
                         )}
-                      </div>
-                    )}
 
-                    {(selectedProject.config.sshSessions || []).length === 0 &&
-                      newSshCommand.trim().length > 0 && (
-                        <button
-                          onClick={() =>
-                            handleOpenSsh(selectedProject.name, {
-                              label: newSshLabel.trim() || undefined,
-                              command: newSshCommand.trim(),
-                              password: newSshPassword,
-                            })
-                          }
-                          disabled={isAnyBusy}
-                          title={`Launch SSH: ${newSshCommand.trim()}`}
-                          className="h-8 whitespace-nowrap shrink-0 flex items-center gap-1.5 px-3 rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-th-text-main text-xs font-medium transition cursor-pointer"
-                        >
-                          <KeyRound className="w-3.5 h-3.5 shrink-0 text-th-highlight" />
-                          <span>SSH Access</span>
-                        </button>
-                      )}
+                        {(selectedProject.config.sshSessions || []).length === 0 &&
+                          newSshCommand.trim().length > 0 && (
+                            <button
+                              onClick={() =>
+                                handleOpenSsh(selectedProject.name, {
+                                  label: newSshLabel.trim() || undefined,
+                                  command: newSshCommand.trim(),
+                                  password: newSshPassword,
+                                })
+                              }
+                              disabled={isAnyBusy}
+                              title={`Launch SSH: ${newSshCommand.trim()}`}
+                              className="h-8 whitespace-nowrap shrink-0 flex items-center gap-1.5 px-3 rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-th-text-main text-xs font-medium transition cursor-pointer"
+                            >
+                              <KeyRound className="w-3.5 h-3.5 shrink-0 text-th-highlight" />
+                              <span>SSH Access</span>
+                            </button>
+                          )}
+                      </div>
+                    </div>
                   </div>
-                </div>
-              </div>
 
-              {/* Responsive Two-Column Layout for Startup Steps & Chrome Profile */}
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                {/* Card 1: What happens when you click "Activate" */}
-                <div className="bg-th-bg-panel border border-th-border rounded-lg p-4 sm:p-5 space-y-4">
-                  <h2 className="text-sm font-semibold text-white border-b border-th-border pb-2">
-                    1. Startup Steps (When Activating Project)
-                  </h2>
+                  {/* Responsive Two-Column Layout for Startup Steps + IDE & Browser Profile */}
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                    {/* Card 1: Startup Steps & Per-Project IDE */}
+                    <div className="bg-th-bg-panel border border-th-border rounded-lg p-4 sm:p-5 space-y-4">
+                      <h2 className="text-sm font-semibold text-white border-b border-th-border pb-2">
+                        1. Startup Steps & Project IDE
+                      </h2>
 
-                  <div className="space-y-3 text-xs">
-                    <label className="flex items-start gap-2.5 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(selectedProject.config.stopOthersOnSwitch)}
-                        onChange={(e) =>
-                          updateProjectConfig(selectedProject.name, {
-                            stopOthersOnSwitch: e.target.checked,
-                          })
-                        }
-                        className="mt-0.5 w-4 h-4 accent-th-accent"
-                      />
-                      <div>
-                        <div className="font-medium text-th-text-main">
-                          Stop other running Docker projects first
-                        </div>
-                        <div className="text-th-text-muted">
-                          Frees ports 80, 3306, 8080, 8081 before starting this project
-                        </div>
+                      <div className="space-y-3 text-xs">
+                        <label className="flex items-start gap-2.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(selectedProject.config.stopOthersOnSwitch)}
+                            onChange={(e) =>
+                              updateProjectConfig(selectedProject.name, {
+                                stopOthersOnSwitch: e.target.checked,
+                              })
+                            }
+                            className="mt-0.5 w-4 h-4 accent-th-accent"
+                          />
+                          <div>
+                            <div className="font-medium text-th-text-main">
+                              Stop other running Docker projects first
+                            </div>
+                            <div className="text-th-text-muted">
+                              Frees ports 80, 3306, 8080, 8081 before starting this project
+                            </div>
+                          </div>
+                        </label>
+
+                        {selectedProject.hasDockerCompose && (
+                          <label className="flex items-start gap-2.5 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(selectedProject.config.startDockerOnSwitch)}
+                              onChange={(e) =>
+                                updateProjectConfig(selectedProject.name, {
+                                  startDockerOnSwitch: e.target.checked,
+                                })
+                              }
+                              className="mt-0.5 w-4 h-4 accent-th-accent"
+                            />
+                            <div>
+                              <div className="font-medium text-th-text-main">
+                                Start Docker Compose containers
+                              </div>
+                              <div className="text-th-text-muted">
+                                Runs <code>docker compose up -d</code>
+                              </div>
+                            </div>
+                          </label>
+                        )}
+
+                        <label className="flex items-start gap-2.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(selectedProject.config.openPhpStormOnSwitch)}
+                            onChange={(e) =>
+                              updateProjectConfig(selectedProject.name, {
+                                openPhpStormOnSwitch: e.target.checked,
+                              })
+                            }
+                            className="mt-0.5 w-4 h-4 accent-th-accent"
+                          />
+                          <div>
+                            <div className="font-medium text-th-text-main">
+                              Open project in {selectedProjIde.shortLabel} (skipped if already open)
+                            </div>
+                          </div>
+                        </label>
+
+                        <label className="flex items-start gap-2.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(selectedProject.config.openChromeOnSwitch)}
+                            onChange={(e) =>
+                              updateProjectConfig(selectedProject.name, {
+                                openChromeOnSwitch: e.target.checked,
+                              })
+                            }
+                            className="mt-0.5 w-4 h-4 accent-th-accent"
+                          />
+                          <div>
+                            <div className="font-medium text-th-text-main">
+                              {selectedProjBrowser.supportsProfiles
+                                ? `Open ${selectedProjBrowser.label} with selected profile & URLs`
+                                : `Open ${selectedProjBrowser.label} with project URLs`}
+                            </div>
+                          </div>
+                        </label>
                       </div>
-                    </label>
 
-                    {selectedProject.hasDockerCompose && (
-                      <label className="flex items-start gap-2.5 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(selectedProject.config.startDockerOnSwitch)}
-                          onChange={(e) =>
+                      {/* Per-Project IDE Override */}
+                      <div className="pt-3 border-t border-th-border space-y-1.5">
+                        <label className="text-xs text-th-text-muted flex items-center gap-1.5">
+                          <Code2 className="w-3.5 h-3.5 text-th-highlight" />
+                          <span>IDE / Code Editor for {selectedProject.name}</span>
+                        </label>
+                        <CustomSelect
+                          value={selectedProject.config.ide || "default"}
+                          onChange={(val) =>
                             updateProjectConfig(selectedProject.name, {
-                              startDockerOnSwitch: e.target.checked,
+                              ide: val as IdeChoice | "default",
                             })
                           }
-                          className="mt-0.5 w-4 h-4 accent-th-accent"
+                          options={[
+                            {
+                              value: "default",
+                              label: `Use Global Default (${currentIdeInfo.label})`,
+                            },
+                            ...IDE_OPTIONS.map((opt) => ({
+                              value: opt.value,
+                              label: opt.label,
+                            })),
+                          ]}
                         />
-                        <div>
-                          <div className="font-medium text-th-text-main">
-                            Start Docker Compose containers
+                        {selectedProject.config.ide === "custom" && (
+                          <div className="pt-1 space-y-1">
+                            <input
+                              type="text"
+                              value={selectedProject.config.ideCustomCommand || ""}
+                              onChange={(e) =>
+                                updateProjectConfig(selectedProject.name, {
+                                  ideCustomCommand: e.target.value,
+                                })
+                              }
+                              placeholder="e.g. /usr/local/bin/my-ide --new-window"
+                              className={`w-full font-mono select-text ${INPUT_BASE}`}
+                            />
+                            <p className="text-[11px] text-th-text-muted">
+                              The project path will be appended as the final argument.
+                            </p>
                           </div>
-                          <div className="text-th-text-muted">
-                            Runs <code>docker compose up -d</code>
-                          </div>
-                        </div>
-                      </label>
-                    )}
-
-                    <label className="flex items-start gap-2.5 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(selectedProject.config.openPhpStormOnSwitch)}
-                        onChange={(e) =>
-                          updateProjectConfig(selectedProject.name, {
-                            openPhpStormOnSwitch: e.target.checked,
-                          })
-                        }
-                        className="mt-0.5 w-4 h-4 accent-th-accent"
-                      />
-                      <div>
-                        <div className="font-medium text-th-text-main">
-                          Open project in PhpStorm (skipped if already open)
-                        </div>
+                        )}
                       </div>
-                    </label>
+                    </div>
 
-                    <label className="flex items-start gap-2.5 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(selectedProject.config.openChromeOnSwitch)}
-                        onChange={(e) =>
-                          updateProjectConfig(selectedProject.name, {
-                            openChromeOnSwitch: e.target.checked,
-                          })
-                        }
-                        className="mt-0.5 w-4 h-4 accent-th-accent"
-                      />
-                      <div>
-                        <div className="font-medium text-th-text-main">
-                          Open Google Chrome with selected profile & URLs
-                        </div>
-                      </div>
-                    </label>
-                  </div>
-                </div>
-
-                {/* Card 2: Chrome Profile & URLs */}
-                <div className="bg-th-bg-panel border border-th-border rounded-lg p-4 sm:p-5 space-y-4">
-                  <div className="flex items-center justify-between border-b border-th-border pb-2">
-                    <h2 className="text-sm font-semibold text-white">
-                      2. Chrome Profile & Project URLs
-                    </h2>
-                    <button
-                      onClick={() => handleOpenChrome(selectedProject)}
-                      disabled={isAnyBusy}
-                      className="text-xs text-th-highlight hover:underline flex items-center gap-1 cursor-pointer"
-                    >
-                      <ExternalLink className="w-3 h-3" />
-                      <span>Open All in Chrome</span>
-                    </button>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs text-th-text-muted mb-1">
-                      Google Chrome Profile
-                    </label>
-                    <CustomSelect
-                      value={selectedProject.config.chromeProfile || "Default"}
-                      onChange={(val) =>
-                        updateProjectConfig(selectedProject.name, {
-                          chromeProfile: val,
-                        })
-                      }
-                      options={chromeProfiles.map((prof) => ({
-                        value: prof.directory,
-                        label: `${prof.name} (${prof.userName || prof.directory})`,
-                      }))}
-                    />
-                  </div>
-
-                  <div className="space-y-2">
-                    <label className="block text-xs text-th-text-muted">
-                      URLs to open
-                    </label>
-                    {(selectedProject.config.urls || []).map((u, i) => (
-                      <div key={i} className="flex items-center gap-2">
-                        <input
-                          type="text"
-                          value={u}
-                          onChange={(e) => {
-                            const next = [...(selectedProject.config.urls || [])];
-                            next[i] = e.target.value;
-                            updateProjectConfig(selectedProject.name, { urls: next });
-                          }}
-                          className={`flex-1 min-w-0 font-mono !text-th-highlight ${INPUT_BASE}`}
-                        />
+                    {/* Card 2: Per-Project Browser, Profile & URLs */}
+                    <div className="bg-th-bg-panel border border-th-border rounded-lg p-4 sm:p-5 space-y-4">
+                      <div className="flex items-center justify-between border-b border-th-border pb-2">
+                        <h2 className="text-sm font-semibold text-white">
+                          2. Project Browser & URLs
+                        </h2>
                         <button
-                          onClick={() => handleOpenChrome(selectedProject, u)}
+                          onClick={() => handleOpenChrome(selectedProject)}
                           disabled={isAnyBusy}
-                          title="Open this URL in Chrome"
-                          className="h-8 px-2.5 rounded bg-th-bg-card hover:bg-th-border border border-th-border text-xs text-th-text-main shrink-0 cursor-pointer"
+                          className="text-xs text-th-highlight hover:underline flex items-center gap-1 cursor-pointer"
                         >
-                          Open
+                          <ExternalLink className="w-3 h-3" />
+                          <span>Open All in {selectedProjBrowser.shortLabel}</span>
                         </button>
+                      </div>
+
+                      {/* Per-Project Web Browser Selector */}
+                      <div className="space-y-1.5">
+                        <label className="text-xs text-th-text-muted flex items-center gap-1.5">
+                          <Globe className="w-3.5 h-3.5 text-th-highlight" />
+                          <span>Web Browser for {selectedProject.name}</span>
+                        </label>
+                        <CustomSelect
+                          value={selectedProject.config.browser || "default"}
+                          onChange={(val) =>
+                            updateProjectConfig(selectedProject.name, {
+                              browser: val as BrowserChoice | "default",
+                            })
+                          }
+                          options={[
+                            {
+                              value: "default",
+                              label: `Use Global Default (${currentBrowserInfo.label})`,
+                            },
+                            ...BROWSER_OPTIONS.map((opt) => ({
+                              value: opt.value,
+                              label: opt.label,
+                            })),
+                          ]}
+                        />
+                        {selectedProject.config.browser === "custom" && (
+                          <div className="pt-1 space-y-1">
+                            <input
+                              type="text"
+                              value={selectedProject.config.browserCustomCommand || ""}
+                              onChange={(e) =>
+                                updateProjectConfig(selectedProject.name, {
+                                  browserCustomCommand: e.target.value,
+                                })
+                              }
+                              placeholder="e.g. /usr/bin/firefox --new-window"
+                              className={`w-full font-mono select-text ${INPUT_BASE}`}
+                            />
+                            <p className="text-[11px] text-th-text-muted">
+                              Project URLs will be appended as arguments.
+                            </p>
+                          </div>
+                        )}
+                      </div>
+
+                      {selectedProjBrowser.supportsProfiles && (
+                        <div>
+                          <label className="block text-xs text-th-text-muted mb-1">
+                            {selectedProjBrowser.label} Profile
+                          </label>
+                          <CustomSelect
+                            value={selectedProject.config.chromeProfile || "Default"}
+                            onChange={(val) =>
+                              updateProjectConfig(selectedProject.name, {
+                                chromeProfile: val,
+                              })
+                            }
+                            options={chromeProfiles.map((prof) => ({
+                              value: prof.directory,
+                              label: `${prof.name} (${prof.userName || prof.directory})`,
+                            }))}
+                          />
+                        </div>
+                      )}
+
+                      <div className="space-y-2">
+                        <label className="block text-xs text-th-text-muted">
+                          URLs to open
+                        </label>
+                        {(selectedProject.config.urls || []).map((u, i) => (
+                          <div key={i} className="flex items-center gap-2">
+                            <input
+                              type="text"
+                              value={u}
+                              onChange={(e) => {
+                                const next = [...(selectedProject.config.urls || [])];
+                                next[i] = e.target.value;
+                                updateProjectConfig(selectedProject.name, { urls: next });
+                              }}
+                              className={`flex-1 min-w-0 font-mono !text-th-highlight ${INPUT_BASE}`}
+                            />
+                            <button
+                              onClick={() => handleOpenChrome(selectedProject, u)}
+                              disabled={isAnyBusy}
+                              title={`Open this URL in ${selectedProjBrowser.shortLabel}`}
+                              className="h-8 px-2.5 rounded bg-th-bg-card hover:bg-th-border border border-th-border text-xs text-th-text-main shrink-0 cursor-pointer"
+                            >
+                              Open
+                            </button>
                         <button
                           onClick={() => {
                             const next = (selectedProject.config.urls || []).filter(
@@ -2949,6 +3862,8 @@ export default function App() {
               </div>
             </div>
           </div>
+            );
+          })()
         )}
 
         {/* COLLAPSIBLE BOTTOM TASK OUTPUT DRAWER */}

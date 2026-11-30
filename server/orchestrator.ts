@@ -1,6 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
+import http from "node:http";
+import https from "node:https";
 import { spawn, execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
@@ -42,9 +44,67 @@ export interface ThemeColors {
   dangerBorder?: string;
 }
 
+export type IdeChoice =
+  | "phpstorm"
+  | "vscode"
+  | "cursor"
+  | "windsurf"
+  | "zed"
+  | "goland"
+  | "clion"
+  | "webstorm"
+  | "intellij"
+  | "pycharm"
+  | "antigravity"
+  | "subl"
+  | "custom";
+
+export type BrowserChoice =
+  | "chrome"
+  | "chromium"
+  | "brave"
+  | "firefox"
+  | "vivaldi"
+  | "edge"
+  | "opera"
+  | "default"
+  | "custom";
+
+export type TerminalChoice =
+  | "auto"
+  | "gnome-terminal"
+  | "ptyxis"
+  | "konsole"
+  | "xfce4-terminal"
+  | "tilix"
+  | "kitty"
+  | "alacritty"
+  | "custom";
+
+export interface SavedTheme {
+  id: string;
+  name: string;
+  colors: ThemeColors;
+}
+
+export interface DefaultStartupSettings {
+  stopOthersOnSwitch?: boolean;
+  startDockerOnSwitch?: boolean;
+  openIdeOnSwitch?: boolean;
+  openBrowserOnSwitch?: boolean;
+}
+
 export interface AppSettings {
   projectsRoot: string;
+  ide?: IdeChoice;
+  ideCustomCommand?: string;
+  browser?: BrowserChoice;
+  browserCustomCommand?: string;
+  terminal?: TerminalChoice;
+  terminalCustomCommand?: string;
+  defaultStartup?: DefaultStartupSettings;
   theme?: ThemeColors;
+  savedThemes?: SavedTheme[];
 }
 
 export interface CustomCommand {
@@ -67,6 +127,10 @@ export interface SshSessionConfig {
 export interface ProjectConfig {
   favorite?: boolean;
   notes?: string;
+  ide?: IdeChoice;
+  ideCustomCommand?: string;
+  browser?: BrowserChoice;
+  browserCustomCommand?: string;
   stopOthersOnSwitch?: boolean;
   startDockerOnSwitch?: boolean;
   openPhpStormOnSwitch?: boolean;
@@ -178,13 +242,49 @@ export function loadSettings(): AppSettings {
           parsed.projectsRoot && typeof parsed.projectsRoot === "string"
             ? parsed.projectsRoot
             : DEFAULT_PROJECTS_ROOT,
+        ide: typeof parsed.ide === "string" ? (parsed.ide as IdeChoice) : "phpstorm",
+        ideCustomCommand:
+          typeof parsed.ideCustomCommand === "string" ? parsed.ideCustomCommand : "",
+        browser:
+          typeof parsed.browser === "string" ? (parsed.browser as BrowserChoice) : "chrome",
+        browserCustomCommand:
+          typeof parsed.browserCustomCommand === "string" ? parsed.browserCustomCommand : "",
+        terminal:
+          typeof parsed.terminal === "string" ? (parsed.terminal as TerminalChoice) : "auto",
+        terminalCustomCommand:
+          typeof parsed.terminalCustomCommand === "string" ? parsed.terminalCustomCommand : "",
+        defaultStartup:
+          parsed.defaultStartup && typeof parsed.defaultStartup === "object"
+            ? parsed.defaultStartup
+            : {
+                stopOthersOnSwitch: true,
+                startDockerOnSwitch: true,
+                openIdeOnSwitch: true,
+                openBrowserOnSwitch: true,
+              },
         theme: parsed.theme && typeof parsed.theme === "object" ? parsed.theme : undefined,
+        savedThemes: Array.isArray(parsed.savedThemes) ? parsed.savedThemes : [],
       };
     }
   } catch (e) {
     console.error("Failed to load settings:", e);
   }
-  return { projectsRoot: DEFAULT_PROJECTS_ROOT };
+  return {
+    projectsRoot: DEFAULT_PROJECTS_ROOT,
+    ide: "phpstorm",
+    ideCustomCommand: "",
+    browser: "chrome",
+    browserCustomCommand: "",
+    terminal: "auto",
+    terminalCustomCommand: "",
+    defaultStartup: {
+      stopOthersOnSwitch: true,
+      startDockerOnSwitch: true,
+      openIdeOnSwitch: true,
+      openBrowserOnSwitch: true,
+    },
+    savedThemes: [],
+  };
 }
 
 export function saveSettings(patch: Partial<AppSettings>): AppSettings {
@@ -192,7 +292,23 @@ export function saveSettings(patch: Partial<AppSettings>): AppSettings {
   const next: AppSettings = {
     ...current,
     ...(patch.projectsRoot !== undefined ? { projectsRoot: patch.projectsRoot } : {}),
+    ...(patch.ide !== undefined ? { ide: patch.ide } : {}),
+    ...(patch.ideCustomCommand !== undefined
+      ? { ideCustomCommand: patch.ideCustomCommand }
+      : {}),
+    ...(patch.browser !== undefined ? { browser: patch.browser } : {}),
+    ...(patch.browserCustomCommand !== undefined
+      ? { browserCustomCommand: patch.browserCustomCommand }
+      : {}),
+    ...(patch.terminal !== undefined ? { terminal: patch.terminal } : {}),
+    ...(patch.terminalCustomCommand !== undefined
+      ? { terminalCustomCommand: patch.terminalCustomCommand }
+      : {}),
+    ...(patch.defaultStartup !== undefined
+      ? { defaultStartup: { ...current.defaultStartup, ...patch.defaultStartup } }
+      : {}),
     ...(patch.theme !== undefined ? { theme: patch.theme } : {}),
+    ...(patch.savedThemes !== undefined ? { savedThemes: patch.savedThemes } : {}),
   };
   if (next.projectsRoot.startsWith("~")) {
     next.projectsRoot = path.join(os.homedir(), next.projectsRoot.slice(1));
@@ -257,8 +373,29 @@ let cachedIdeaLogState: {
  *    (cached by file mtime & size so we never re-parse a 5+ MB log file unless it changed).
  */
 export function getOpenPhpStormProjectPaths(): Set<string> {
+  const settings = loadSettings();
+  const ide = settings.ide || "phpstorm";
+
+  const jetbrainsPrefixMap: Record<string, { bin: string; prefix: string }> = {
+    phpstorm: { bin: "phpstorm", prefix: "PhpStorm" },
+    goland: { bin: "goland", prefix: "GoLand" },
+    clion: { bin: "clion", prefix: "CLion" },
+    webstorm: { bin: "webstorm", prefix: "WebStorm" },
+    intellij: { bin: "idea", prefix: "IntelliJIdea" },
+    pycharm: { bin: "pycharm", prefix: "PyCharm" },
+  };
+
+  const jbInfo = jetbrainsPrefixMap[ide];
+  const targetBin = jbInfo
+    ? jbInfo.bin
+    : ide === "vscode"
+    ? "code"
+    : ide === "subl"
+    ? "subl"
+    : ide;
+
   const cliOpenPaths = new Set<string>();
-  const mainPhpStormPids = new Set<string>();
+  const mainIdePids = new Set<string>();
 
   try {
     const procEntries = fs.readdirSync("/proc", { withFileTypes: true });
@@ -273,13 +410,19 @@ export function getOpenPhpStormProjectPaths(): Set<string> {
         const exe = args[0].toLowerCase();
         const fullCmd = args.join(" ").toLowerCase();
 
-        // Match actual PhpStorm IDE process, excluding stdioMcpServer / fsnotifier / acp helpers
+        const isTargetExe = jbInfo
+          ? exe.endsWith(`/bin/${targetBin}`) ||
+            exe.endsWith(`/${targetBin}64.vmoptions`) ||
+            exe === targetBin
+          : exe.endsWith(`/${targetBin}`) || exe === targetBin;
+
         if (
-          (exe.endsWith("/bin/phpstorm") || exe.endsWith("/phpstorm64.vmoptions") || exe === "phpstorm") &&
+          isTargetExe &&
           !fullCmd.includes("stdiomcpserver") &&
-          !fullCmd.includes("fsnotifier")
+          !fullCmd.includes("fsnotifier") &&
+          !fullCmd.includes("--type=")
         ) {
-          mainPhpStormPids.add(entry.name);
+          mainIdePids.add(entry.name);
           for (let i = 1; i < args.length; i++) {
             const arg = args[i];
             if (!arg.startsWith("-") && arg.startsWith("/")) {
@@ -295,11 +438,23 @@ export function getOpenPhpStormProjectPaths(): Set<string> {
     // ignore
   }
 
-  // If the main PhpStorm IDE is not running at all, no projects are open
-  if (mainPhpStormPids.size === 0) {
+  // If the main IDE is not running at all, no projects are open
+  if (mainIdePids.size === 0) {
     recentPhpStormLaunches.clear();
     cachedIdeaLogState = null;
     return new Set<string>();
+  }
+
+  if (!jbInfo) {
+    const now = Date.now();
+    for (const [launchedPath, ts] of recentPhpStormLaunches.entries()) {
+      if (now - ts < 12000) {
+        cliOpenPaths.add(launchedPath);
+      } else {
+        recentPhpStormLaunches.delete(launchedPath);
+      }
+    }
+    return cliOpenPaths;
   }
 
   let latestDir: string | undefined;
@@ -311,7 +466,7 @@ export function getOpenPhpStormProjectPaths(): Set<string> {
     if (fs.existsSync(jbBase)) {
       const dirs = fs
         .readdirSync(jbBase)
-        .filter((d) => d.startsWith("PhpStorm"))
+        .filter((d) => d.startsWith(jbInfo.prefix))
         .sort()
         .reverse();
       latestDir = dirs[0];
@@ -338,7 +493,7 @@ export function getOpenPhpStormProjectPaths(): Set<string> {
         : fs.existsSync(cacheBase)
         ? fs
             .readdirSync(cacheBase)
-            .filter((d) => d.startsWith("PhpStorm"))
+            .filter((d) => d.startsWith(jbInfo.prefix))
             .sort()
             .reverse()[0]
         : undefined;
@@ -485,12 +640,43 @@ export function getOpenPhpStormProjectPaths(): Set<string> {
 }
 
 export function getChromeProfiles(): ChromeProfile[] {
+  const settings = loadSettings();
+  const browser = settings.browser || "chrome";
   const profiles: ChromeProfile[] = [];
+
+  const browserStateMap: Record<string, string[]> = {
+    chrome: [
+      CHROME_LOCAL_STATE,
+      path.join(os.homedir(), ".config", "google-chrome-beta", "Local State"),
+    ],
+    chromium: [
+      path.join(os.homedir(), ".config", "chromium", "Local State"),
+      path.join(os.homedir(), "snap", "chromium", "common", "chromium", "Local State"),
+    ],
+    brave: [
+      path.join(os.homedir(), ".config", "BraveSoftware", "Brave-Browser", "Local State"),
+      path.join(
+        os.homedir(),
+        "snap",
+        "brave",
+        "current",
+        ".config",
+        "BraveSoftware",
+        "Brave-Browser",
+        "Local State"
+      ),
+    ],
+    vivaldi: [path.join(os.homedir(), ".config", "vivaldi", "Local State")],
+    edge: [path.join(os.homedir(), ".config", "microsoft-edge", "Local State")],
+  };
+
   const candidateStates = [
+    ...(browserStateMap[browser] || []),
     CHROME_LOCAL_STATE,
     path.join(os.homedir(), ".config", "google-chrome-beta", "Local State"),
     path.join(os.homedir(), ".config", "chromium", "Local State"),
     path.join(os.homedir(), "snap", "chromium", "common", "chromium", "Local State"),
+    path.join(os.homedir(), ".config", "BraveSoftware", "Brave-Browser", "Local State"),
   ];
   try {
     const stateFile = candidateStates.find((p) => fs.existsSync(p));
@@ -506,7 +692,7 @@ export function getChromeProfiles(): ChromeProfile[] {
       }
     }
   } catch (e) {
-    console.error("Error reading Chrome profiles:", e);
+    console.error("Error reading browser profiles:", e);
   }
   if (profiles.length === 0) {
     profiles.push({ directory: "Default", name: "Default", userName: "" });
@@ -771,13 +957,26 @@ function buildDefaultConfig(
     }
   }
 
+  const settings = loadSettings();
+  const defStart = settings.defaultStartup || {};
+
   return {
     favorite: existing?.favorite ?? false,
     notes: existing?.notes ?? "",
-    stopOthersOnSwitch: existing?.stopOthersOnSwitch ?? true,
-    startDockerOnSwitch: existing?.startDockerOnSwitch ?? hasDockerCompose,
-    openPhpStormOnSwitch: existing?.openPhpStormOnSwitch ?? true,
-    openChromeOnSwitch: existing?.openChromeOnSwitch ?? detectedUrls.length > 0,
+    ide: existing?.ide,
+    ideCustomCommand: existing?.ideCustomCommand ?? "",
+    browser: existing?.browser,
+    browserCustomCommand: existing?.browserCustomCommand ?? "",
+    stopOthersOnSwitch:
+      existing?.stopOthersOnSwitch ?? defStart.stopOthersOnSwitch ?? true,
+    startDockerOnSwitch:
+      existing?.startDockerOnSwitch ??
+      (defStart.startDockerOnSwitch !== false && hasDockerCompose),
+    openPhpStormOnSwitch:
+      existing?.openPhpStormOnSwitch ?? defStart.openIdeOnSwitch ?? true,
+    openChromeOnSwitch:
+      existing?.openChromeOnSwitch ??
+      (defStart.openBrowserOnSwitch !== false && detectedUrls.length > 0),
     chromeProfile: existing?.chromeProfile ?? "Default",
     urls: existing?.urls ?? detectedUrls,
     commands:
@@ -1111,31 +1310,210 @@ function findExecutable(names: string[], extraPaths: string[] = []): string | nu
   return null;
 }
 
-function resolvePhpStormBin(): string {
+function resolveJetBrainsBin(scriptName: string, appFolder: string): string {
+  const toolboxScript = path.join(
+    os.homedir(),
+    ".local",
+    "share",
+    "JetBrains",
+    "Toolbox",
+    "scripts",
+    scriptName
+  );
   const found = findExecutable(
-    ["phpstorm", "phpstorm.sh"],
+    [scriptName, `${scriptName}.sh`],
     [
-      PHPSTORM_BIN,
-      path.join(os.homedir(), ".local", "share", "JetBrains", "Toolbox", "apps", "phpstorm", "bin", "phpstorm"),
-      path.join(os.homedir(), ".local", "share", "JetBrains", "Toolbox", "apps", "phpstorm", "bin", "phpstorm.sh"),
-      "/snap/bin/phpstorm",
-      path.join(os.homedir(), ".local", "bin", "phpstorm"),
-      "/usr/local/bin/phpstorm",
-      "/opt/phpstorm/bin/phpstorm",
-      "/opt/phpstorm/bin/phpstorm.sh",
+      toolboxScript,
+      path.join(
+        os.homedir(),
+        ".local",
+        "share",
+        "JetBrains",
+        "Toolbox",
+        "apps",
+        appFolder,
+        "bin",
+        scriptName
+      ),
+      path.join(
+        os.homedir(),
+        ".local",
+        "share",
+        "JetBrains",
+        "Toolbox",
+        "apps",
+        appFolder,
+        "bin",
+        `${scriptName}.sh`
+      ),
+      `/snap/bin/${scriptName}`,
+      path.join(os.homedir(), ".local", "bin", scriptName),
+      `/usr/local/bin/${scriptName}`,
+      `/opt/${appFolder}/bin/${scriptName}`,
+      `/opt/${appFolder}/bin/${scriptName}.sh`,
     ]
   );
-  return found || "phpstorm";
+  return found || scriptName;
 }
 
-function resolveChromeBin(): string {
-  const found = findExecutable([
-    "google-chrome",
-    "google-chrome-stable",
-    "chromium",
-    "chromium-browser",
-  ]);
-  return found || "google-chrome";
+function resolveIdeBin(
+  overrideIde?: IdeChoice,
+  overrideCustomCmd?: string
+): { bin: string; isCustomShell?: boolean } {
+  const settings = loadSettings();
+  const ide = overrideIde || settings.ide || "phpstorm";
+  const customCmd =
+    overrideIde === "custom"
+      ? overrideCustomCmd || settings.ideCustomCommand
+      : settings.ideCustomCommand;
+
+  if (ide === "custom" && customCmd?.trim()) {
+    return { bin: customCmd.trim(), isCustomShell: true };
+  }
+  switch (ide) {
+    case "vscode":
+      return {
+        bin:
+          findExecutable(["code", "code-insiders", "codium"], ["/snap/bin/code", "/usr/bin/code"]) ||
+          "code",
+      };
+    case "cursor":
+      return {
+        bin:
+          findExecutable(
+            ["cursor"],
+            [path.join(os.homedir(), ".local", "bin", "cursor"), "/usr/local/bin/cursor"]
+          ) || "cursor",
+      };
+    case "windsurf":
+      return {
+        bin:
+          findExecutable(
+            ["windsurf"],
+            [path.join(os.homedir(), ".local", "bin", "windsurf"), "/usr/bin/windsurf"]
+          ) || "windsurf",
+      };
+    case "zed":
+      return {
+        bin:
+          findExecutable(
+            ["zed", "zeditor"],
+            [path.join(os.homedir(), ".local", "bin", "zed")]
+          ) || "zed",
+      };
+    case "goland":
+      return { bin: resolveJetBrainsBin("goland", "goland") };
+    case "clion":
+      return { bin: resolveJetBrainsBin("clion", "clion") };
+    case "webstorm":
+      return { bin: resolveJetBrainsBin("webstorm", "webstorm") };
+    case "intellij":
+      return { bin: resolveJetBrainsBin("idea", "intellij-idea-ultimate") };
+    case "pycharm":
+      return { bin: resolveJetBrainsBin("pycharm", "pycharm-professional") };
+    case "antigravity":
+      return {
+        bin:
+          findExecutable(
+            ["antigravity", "agy"],
+            [path.join(os.homedir(), ".local", "bin", "antigravity")]
+          ) || "antigravity",
+      };
+    case "subl":
+      return {
+        bin: findExecutable(["subl", "sublime_text"], ["/snap/bin/subl", "/usr/bin/subl"]) || "subl",
+      };
+    case "phpstorm":
+    default:
+      return { bin: resolveJetBrainsBin("phpstorm", "phpstorm") };
+  }
+}
+
+function resolveBrowserConfig(
+  overrideBrowser?: BrowserChoice,
+  overrideCustomCmd?: string
+): {
+  bin: string;
+  supportsProfiles: boolean;
+  isCustomShell?: boolean;
+} {
+  const settings = loadSettings();
+  const browser = overrideBrowser || settings.browser || "chrome";
+  const customCmd =
+    overrideBrowser === "custom"
+      ? overrideCustomCmd || settings.browserCustomCommand
+      : settings.browserCustomCommand;
+
+  if (browser === "custom" && customCmd?.trim()) {
+    return {
+      bin: customCmd.trim(),
+      supportsProfiles: false,
+      isCustomShell: true,
+    };
+  }
+  switch (browser) {
+    case "chromium":
+      return {
+        bin:
+          findExecutable(
+            ["chromium", "chromium-browser"],
+            ["/snap/bin/chromium", "/usr/bin/chromium", "/usr/bin/chromium-browser"]
+          ) || "chromium",
+        supportsProfiles: true,
+      };
+    case "brave":
+      return {
+        bin:
+          findExecutable(
+            ["brave-browser", "brave-browser-stable", "brave"],
+            ["/snap/bin/brave", "/usr/bin/brave-browser"]
+          ) || "brave-browser",
+        supportsProfiles: true,
+      };
+    case "vivaldi":
+      return {
+        bin:
+          findExecutable(["vivaldi", "vivaldi-stable"], ["/usr/bin/vivaldi"]) || "vivaldi",
+        supportsProfiles: true,
+      };
+    case "edge":
+      return {
+        bin:
+          findExecutable(
+            ["microsoft-edge", "microsoft-edge-stable"],
+            ["/usr/bin/microsoft-edge"]
+          ) || "microsoft-edge",
+        supportsProfiles: true,
+      };
+    case "opera":
+      return {
+        bin: findExecutable(["opera"], ["/snap/bin/opera", "/usr/bin/opera"]) || "opera",
+        supportsProfiles: false,
+      };
+    case "firefox":
+      return {
+        bin:
+          findExecutable(["firefox"], ["/snap/bin/firefox", "/usr/bin/firefox"]) || "firefox",
+        supportsProfiles: false,
+      };
+    case "default":
+      return {
+        bin: findExecutable(["xdg-open"], ["/usr/bin/xdg-open"]) || "xdg-open",
+        supportsProfiles: false,
+      };
+    case "chrome":
+    default:
+      return {
+        bin:
+          findExecutable([
+            "google-chrome",
+            "google-chrome-stable",
+            "chromium",
+            "chromium-browser",
+          ]) || "google-chrome",
+        supportsProfiles: true,
+      };
+  }
 }
 
 function spawnTerminalWindow(
@@ -1151,17 +1529,48 @@ function spawnTerminalWindow(
     env: extraEnv ? { ...process.env, ...extraEnv } : { ...process.env },
   };
 
-  const termBin =
-    findExecutable([
-      "gnome-terminal",
-      "ptyxis",
-      "kgx",
-      "xfce4-terminal",
-      "konsole",
-      "tilix",
-      "mate-terminal",
-      "x-terminal-emulator",
-    ]) || "gnome-terminal";
+  const settings = loadSettings();
+  const termChoice = settings.terminal || "auto";
+
+  if (termChoice === "custom" && settings.terminalCustomCommand?.trim()) {
+    const customCmd = settings.terminalCustomCommand.trim();
+    const fullCmd = bashCommand
+      ? `${customCmd} bash -c ${JSON.stringify(bashCommand)}`
+      : customCmd;
+    const child = spawn("bash", ["-lc", fullCmd], spawnOpts);
+    child.unref();
+    return;
+  }
+
+  const candidateBins =
+    termChoice !== "auto"
+      ? [
+          termChoice,
+          "gnome-terminal",
+          "ptyxis",
+          "kgx",
+          "xfce4-terminal",
+          "konsole",
+          "tilix",
+          "kitty",
+          "alacritty",
+          "mate-terminal",
+          "x-terminal-emulator",
+        ]
+      : [
+          "gnome-terminal",
+          "ptyxis",
+          "kgx",
+          "xfce4-terminal",
+          "konsole",
+          "tilix",
+          "kitty",
+          "alacritty",
+          "mate-terminal",
+          "x-terminal-emulator",
+        ];
+
+  const termBin = findExecutable(candidateBins) || "gnome-terminal";
   const termName = path.basename(termBin);
 
   let args: string[] = [];
@@ -1177,6 +1586,14 @@ function spawnTerminalWindow(
     args = bashCommand
       ? ["--workdir", safeWorkDir, "-e", "bash", "-c", bashCommand]
       : ["--workdir", safeWorkDir];
+  } else if (termName === "kitty") {
+    args = bashCommand
+      ? ["--directory", safeWorkDir, "bash", "-c", bashCommand]
+      : ["--directory", safeWorkDir];
+  } else if (termName === "alacritty") {
+    args = bashCommand
+      ? ["--working-directory", safeWorkDir, "-e", "bash", "-c", bashCommand]
+      : ["--working-directory", safeWorkDir];
   } else if (
     termName === "xfce4-terminal" ||
     termName === "mate-terminal" ||
@@ -1196,8 +1613,18 @@ function spawnTerminalWindow(
 
 export function openInPhpStorm(projectName: string, projectPath: string) {
   markPhpStormLaunching(projectPath);
-  state.addLog(projectName, "phpstorm", `Launching PhpStorm for ${projectPath}`, "system");
-  const bin = resolvePhpStormBin();
+  const savedCfg = loadSavedConfigs()[projectName];
+  const { bin, isCustomShell } = resolveIdeBin(savedCfg?.ide, savedCfg?.ideCustomCommand);
+  state.addLog(projectName, "ide", `Launching IDE (${bin}) for ${projectPath}`, "system");
+  if (isCustomShell) {
+    const child = spawn("bash", ["-lc", `${bin} ${JSON.stringify(projectPath)}`], {
+      cwd: projectPath,
+      detached: true,
+      stdio: "ignore",
+    });
+    child.unref();
+    return;
+  }
   const child = spawn(bin, [projectPath], {
     cwd: projectPath,
     detached: true,
@@ -1325,15 +1752,30 @@ export function testSshConnection(
 
 export function openInChrome(projectName: string, profileDir: string, urls: string[]) {
   const targetUrls = urls.filter((u) => u && u.trim().length > 0);
-  const args = [`--profile-directory=${profileDir || "Default"}`, ...targetUrls];
-  const chromeBin = resolveChromeBin();
+  const savedCfg = loadSavedConfigs()[projectName];
+  const { bin, supportsProfiles, isCustomShell } = resolveBrowserConfig(
+    savedCfg?.browser,
+    savedCfg?.browserCustomCommand
+  );
   state.addLog(
     projectName,
-    "chrome",
-    `Launching Chrome (${profileDir || "Default"}) -> ${targetUrls.join(", ") || "new window"}`,
+    "browser",
+    `Launching Browser (${bin}${supportsProfiles ? `, profile: ${profileDir || "Default"}` : ""}) -> ${targetUrls.join(", ") || "new window"}`,
     "system"
   );
-  const child = spawn(chromeBin, args, {
+  if (isCustomShell) {
+    const quotedUrls = targetUrls.map((u) => JSON.stringify(u)).join(" ");
+    const child = spawn("bash", ["-lc", `${bin} ${quotedUrls}`], {
+      detached: true,
+      stdio: "ignore",
+    });
+    child.unref();
+    return;
+  }
+  const args = supportsProfiles
+    ? [`--profile-directory=${profileDir || "Default"}`, ...targetUrls]
+    : [...targetUrls];
+  const child = spawn(bin, args, {
     detached: true,
     stdio: "ignore",
   });
@@ -1460,6 +1902,127 @@ export function spawnProjectCommand(projectName: string, projectPath: string, cm
   return info;
 }
 
+function probeUrlReadiness(targetUrl: string, timeoutMs = 2000): Promise<{ ready: boolean; status?: number }> {
+  return new Promise((resolve) => {
+    let parsed: URL;
+    try {
+      parsed = new URL(targetUrl);
+    } catch {
+      resolve({ ready: true });
+      return;
+    }
+
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      resolve({ ready: true });
+      return;
+    }
+
+    // Only wait on local/dev endpoints (localhost, 127.0.0.1, 0.0.0.0, *.local, *.test, *.localhost)
+    const host = parsed.hostname.toLowerCase();
+    const isLocalTarget =
+      host === "localhost" ||
+      host === "127.0.0.1" ||
+      host === "0.0.0.0" ||
+      host === "::1" ||
+      host.endsWith(".local") ||
+      host.endsWith(".test") ||
+      host.endsWith(".localhost");
+
+    if (!isLocalTarget) {
+      resolve({ ready: true });
+      return;
+    }
+
+    const client = parsed.protocol === "https:" ? https : http;
+    const req = client.request(
+      targetUrl,
+      {
+        method: "GET",
+        timeout: timeoutMs,
+        rejectUnauthorized: false,
+      },
+      (res) => {
+        const code = res.statusCode || 0;
+        res.resume();
+        // 502/503/504 typically mean reverse proxy or PHP/DB backend is still booting
+        const isBootingGateway = code === 502 || code === 503 || code === 504;
+        resolve({ ready: code > 0 && !isBootingGateway, status: code });
+      }
+    );
+
+    req.on("timeout", () => {
+      req.destroy();
+      resolve({ ready: false });
+    });
+
+    req.on("error", () => {
+      resolve({ ready: false });
+    });
+
+    req.end();
+  });
+}
+
+async function waitForProjectUrlsReady(
+  projectName: string,
+  urls: string[],
+  maxWaitMs = 45000
+): Promise<void> {
+  const validUrls = urls.map((u) => u.trim()).filter(Boolean);
+  if (validUrls.length === 0) return;
+
+  const primaryUrl = validUrls[0];
+  const initialCheck = await probeUrlReadiness(primaryUrl, 1200);
+  if (initialCheck.ready) {
+    return;
+  }
+
+  state.addLog(
+    projectName,
+    "browser",
+    `Waiting for ${primaryUrl} to finish booting before opening browser...`,
+    "system"
+  );
+
+  const startedAt = Date.now();
+  let attempt = 0;
+
+  while (Date.now() - startedAt < maxWaitMs) {
+    attempt++;
+    await new Promise((r) => setTimeout(r, 750));
+    const check = await probeUrlReadiness(primaryUrl, 1500);
+    if (check.ready) {
+      // Brief settle delay once the port responds so DB/migrations finish
+      await new Promise((r) => setTimeout(r, 400));
+      state.addLog(
+        projectName,
+        "browser",
+        `Service at ${primaryUrl} is ready (HTTP ${check.status || "OK"}). Launching browser.`,
+        "system"
+      );
+      return;
+    }
+    if (attempt % 6 === 0) {
+      const elapsedSec = Math.round((Date.now() - startedAt) / 1000);
+      state.addLog(
+        projectName,
+        "browser",
+        `Still waiting for ${primaryUrl} to respond (${elapsedSec}s elapsed${
+          check.status ? `, HTTP ${check.status}` : ""
+        })...`,
+        "system"
+      );
+    }
+  }
+
+  state.addLog(
+    projectName,
+    "browser",
+    `Timed out after ${Math.round(maxWaitMs / 1000)}s waiting for ${primaryUrl}; opening browser anyway.`,
+    "stderr"
+  );
+}
+
 export async function switchProject(projectName: string, overrideOptions?: Partial<ProjectConfig>) {
   const projects = await scanProjects();
   const project = projects.find((p) => p.name === projectName);
@@ -1489,16 +2052,20 @@ export async function switchProject(projectName: string, overrideOptions?: Parti
     openInPhpStorm(project.name, project.path);
   }
 
-  if (cfg.openChromeOnSwitch && cfg.urls && cfg.urls.length > 0) {
-    openInChrome(project.name, cfg.chromeProfile || "Default", cfg.urls);
-  }
-
   if (cfg.commands && cfg.commands.length > 0) {
     for (const cmd of cfg.commands) {
       if (cmd.autoRunOnSwitch) {
         spawnProjectCommand(project.name, project.path, cmd);
       }
     }
+  }
+
+  const targetUrls =
+    cfg.urls && cfg.urls.length > 0 ? cfg.urls : project.detectedUrls || [];
+
+  if (cfg.openChromeOnSwitch && targetUrls.length > 0) {
+    await waitForProjectUrlsReady(project.name, targetUrls);
+    openInChrome(project.name, cfg.chromeProfile || "Default", targetUrls);
   }
 
   state.addLog(projectName, "switch", `=== Ready: ${projectName} is active ===`, "system");
@@ -1556,11 +2123,38 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       const body = await readBody();
       const settings = saveSettings({
         ...(body.projectsRoot !== undefined ? { projectsRoot: body.projectsRoot } : {}),
+        ...(body.ide !== undefined ? { ide: body.ide } : {}),
+        ...(body.ideCustomCommand !== undefined
+          ? { ideCustomCommand: body.ideCustomCommand }
+          : {}),
+        ...(body.browser !== undefined ? { browser: body.browser } : {}),
+        ...(body.browserCustomCommand !== undefined
+          ? { browserCustomCommand: body.browserCustomCommand }
+          : {}),
+        ...(body.terminal !== undefined ? { terminal: body.terminal } : {}),
+        ...(body.terminalCustomCommand !== undefined
+          ? { terminalCustomCommand: body.terminalCustomCommand }
+          : {}),
+        ...(body.defaultStartup !== undefined
+          ? { defaultStartup: body.defaultStartup }
+          : {}),
         ...(body.theme !== undefined ? { theme: body.theme } : {}),
+        ...(body.savedThemes !== undefined ? { savedThemes: body.savedThemes } : {}),
       });
-      const projects =
-        body.projectsRoot !== undefined ? await scanProjects(true) : undefined;
-      return sendJson(200, { settings, ...(projects ? { projects } : {}) });
+      const needsRescan =
+        body.projectsRoot !== undefined ||
+        body.ide !== undefined ||
+        body.defaultStartup !== undefined;
+      const projects = needsRescan
+        ? await scanProjects(body.projectsRoot !== undefined)
+        : undefined;
+      const chromeProfiles =
+        body.browser !== undefined ? getChromeProfiles() : undefined;
+      return sendJson(200, {
+        settings,
+        ...(projects ? { projects } : {}),
+        ...(chromeProfiles ? { chromeProfiles } : {}),
+      });
     }
 
     if (req.method === "GET" && url === "/api/logs") {
