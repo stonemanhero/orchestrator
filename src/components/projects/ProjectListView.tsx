@@ -176,7 +176,9 @@ export function ProjectListView({
                     className={`w-2.5 h-2.5 rounded-full shrink-0 ${
                       proj.isRunning
                         ? "bg-th-highlight"
-                        : proj.hasDockerCompose || proj.config.serverCommand?.trim()
+                        : proj.hasDockerCompose ||
+                          proj.config.serverCommand?.trim() ||
+                          proj.detectedServerCommand?.trim()
                         ? "bg-[#484f58]"
                         : "bg-th-bg-card"
                     }`}
@@ -218,7 +220,7 @@ export function ProjectListView({
 
                       {proj.isRunning && (
                         <span className="px-2 py-0.5 text-[10px] font-semibold bg-th-accent/20 text-th-highlight border border-th-accent rounded shrink-0">
-                          ACTIVE ({runningCount})
+                          {proj.isSelfApp ? "RUNNING" : `ACTIVE (${runningCount})`}
                         </span>
                       )}
                     </div>
@@ -233,13 +235,18 @@ export function ProjectListView({
                 {/* Col 2: Primary URL, IDE/Browser Profile, and Git Remote */}
                 <div className="md:col-span-3 min-w-0 text-xs pl-7 md:pl-0">
                   {primaryUrl ? (
-                    <div className="truncate text-th-highlight font-mono">
-                      {primaryUrl}
+                    <div
+                      title={primaryUrl}
+                      className="truncate text-th-highlight font-mono"
+                    >
+                      {primaryUrl.startsWith("file://")
+                        ? `${primaryUrl.split("/").pop() || "index.html"} (local HTML)`
+                        : primaryUrl}
                     </div>
                   ) : (
                     <div className="text-[#484f58]">
-                      {proj.config.browser === "none"
-                        ? "Desktop / CLI Project"
+                      {proj.config.browser === "none" || proj.isSelfApp
+                        ? "Desktop / App Project"
                         : "No URL configured"}
                     </div>
                   )}

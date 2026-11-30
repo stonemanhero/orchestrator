@@ -148,7 +148,11 @@ export async function handleApiRequest(
 
     if (req.method === "POST" && url.startsWith("/api/docker/stop")) {
       const body = await readJsonBody(req);
-      await stopProject(body.projectName);
+      const { selfStopping } = await stopProject(body.projectName);
+      if (selfStopping) {
+        sendJson(res, 200, { ok: true, selfStopping: true });
+        return true;
+      }
       invalidateScanCache();
       const projects = await scanProjects();
       sendJson(res, 200, { ok: true, projects });

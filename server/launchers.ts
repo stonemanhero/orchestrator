@@ -17,9 +17,11 @@ import {
 } from "./ide-browser.ts";
 import { invalidateScanCache, scanProjects } from "./scanner.ts";
 import {
+  isSelfProjectPath,
   spawnProjectServer,
   stopAllProjectServers,
   stopProjectServers,
+  stopSelfApp,
 } from "./servers.ts";
 import { state } from "./state.ts";
 import type { TerminalChoice } from "./types.ts";
@@ -561,12 +563,14 @@ export async function switchProject(projectName: string) {
     startedServices = true;
   }
 
-  if (
-    cfg.serverCommand &&
-    cfg.serverCommand.trim() &&
-    project.runningServers.length === 0
-  ) {
-    spawnProjectServer(projectName, cfg.serverCommand.trim());
+  const effectiveServerCmd = (
+    cfg.serverCommand ||
+    project.detectedServerCommand ||
+    ""
+  ).trim();
+
+  if (effectiveServerCmd && project.runningServers.length === 0) {
+    spawnProjectServer(projectName, effectiveServerCmd);
     startedServices = true;
   }
 
@@ -594,7 +598,15 @@ export async function switchProject(projectName: string) {
   saveProjectConfig(projectName, { ...cfg, lastOpenedAt: Date.now() });
 }
 
-export async function stopProject(projectName: string) {
+export async function stopProject(
+  projectName: string
+): Promise<{ selfStopping: boolean }> {
+  const projectPath = path.join(getProjectsRoot(), projectName);
+  if (isSelfProjectPath(projectPath)) {
+    stopSelfApp();
+    return { selfStopping: true };
+  }
+
   invalidateScanCache();
   const projects = await scanProjects();
   const project = projects.find((p) => p.name === projectName);
@@ -603,6 +615,7 @@ export async function stopProject(projectName: string) {
     await stopProjectDocker(projectName);
   }
   await stopProjectServers(projectName);
+  return { selfStopping: false };
 }
 
 export async function stopAllProjects() {

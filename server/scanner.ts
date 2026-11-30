@@ -2,8 +2,24 @@ import fs from "node:fs";
 import path from "node:path";
 import { getProjectsRoot, loadSavedConfigs, loadSettings } from "./config.ts";
 import { getRunningContainers } from "./docker.ts";
-import { getRunningProjectServers } from "./servers.ts";
+import { getRunningProjectServers, isSelfProjectPath } from "./servers.ts";
 import type { ProjectConfig, ProjectInfo } from "./types.ts";
+
+interface ParsedPackageJson {
+  scripts?: Record<string, string>;
+  dependencies?: Record<string, string>;
+  devDependencies?: Record<string, string>;
+}
+
+function readPackageJson(projectPath: string): ParsedPackageJson | null {
+  try {
+    const pkgPath = path.join(projectPath, "package.json");
+    if (!fs.existsSync(pkgPath)) return null;
+    return JSON.parse(fs.readFileSync(pkgPath, "utf-8"));
+  } catch {
+    return null;
+  }
+}
 
 function parseEnvFile(envPath: string): Record<string, string> {
   const res: Record<string, string> = {};
@@ -66,11 +82,28 @@ function parseComposeServices(composePath: string): string[] {
   return services;
 }
 
+function detectVitePort(projectPath: string): number | null {
+  for (const fname of ["vite.config.ts", "vite.config.js", "vite.config.mjs"]) {
+    const full = path.join(projectPath, fname);
+    if (!fs.existsSync(full)) continue;
+    try {
+      const content = fs.readFileSync(full, "utf-8");
+      const match = content.match(/\bport\s*:\s*(\d{2,5})\b/);
+      if (match) return Number(match[1]);
+    } catch {
+      // ignore
+    }
+  }
+  return null;
+}
+
 function detectUrlsForProject(
   projectName: string,
-  _projectPath: string,
+  projectPath: string,
   env: Record<string, string>,
-  composeContent: string
+  composeContent: string,
+  pkgJson: ParsedPackageJson | null,
+  isDesktopApp: boolean
 ): string[] {
   const urls = new Set<string>();
 
@@ -118,6 +151,31 @@ function detectUrlsForProject(
     // ignore
   }
 
+  // Detect dev-server URLs for non-Docker, non-desktop web frameworks (Vite, Next.js, etc.)
+  if (urls.size === 0 && !composeContent && !isDesktopApp && pkgJson?.scripts?.dev) {
+    const devScript = pkgJson.scripts.dev.toLowerCase();
+    if (devScript.includes("vite")) {
+      const port = detectVitePort(projectPath) || 5173;
+      urls.add(`http://localhost:${port}`);
+    } else if (devScript.includes("next")) {
+      urls.add("http://localhost:3000");
+    }
+  }
+
+  // Detect vanilla/static HTML entry point (e.g. new-norm-front/index.html)
+  if (urls.size === 0 && !composeContent && !isDesktopApp) {
+    const hasDevScript = Boolean(pkgJson?.scripts?.dev || pkgJson?.scripts?.start);
+    if (!hasDevScript) {
+      const rootIndex = path.join(projectPath, "index.html");
+      const publicIndex = path.join(projectPath, "public", "index.html");
+      if (fs.existsSync(rootIndex)) {
+        urls.add(`file://${rootIndex}`);
+      } else if (fs.existsSync(publicIndex)) {
+        urls.add(`file://${publicIndex}`);
+      }
+    }
+  }
+
   if (urls.size === 0 && composeContent) {
     urls.add("http://localhost");
   }
@@ -125,14 +183,73 @@ function detectUrlsForProject(
   return Array.from(urls);
 }
 
+function detectServerCommandForProject(
+  projectName: string,
+  projectPath: string,
+  hasDockerCompose: boolean,
+  pkgJson: ParsedPackageJson | null,
+  isDesktopApp: boolean
+): string {
+  if (hasDockerCompose) return "";
+
+  const launcherPath = path.join(projectPath, projectName);
+  const hasExecutableLauncher = (() => {
+    try {
+      const st = fs.statSync(launcherPath);
+      return st.isFile() && Boolean(st.mode & 0o111);
+    } catch {
+      return false;
+    }
+  })();
+
+  if (isSelfProjectPath(projectPath) && hasExecutableLauncher) {
+    return `./${projectName}`;
+  }
+
+  const pkgRunner = fs.existsSync(path.join(projectPath, "pnpm-lock.yaml"))
+    ? "pnpm"
+    : fs.existsSync(path.join(projectPath, "yarn.lock"))
+    ? "yarn"
+    : "npm run";
+
+  if (isDesktopApp) {
+    if (hasExecutableLauncher) return `./${projectName}`;
+    if (pkgJson?.scripts?.tauri) return `${pkgRunner} tauri dev`;
+    if (pkgJson?.scripts?.dev) return `${pkgRunner} dev`;
+    return "";
+  }
+
+  if (pkgJson?.scripts?.dev) {
+    return `${pkgRunner} dev`;
+  }
+  if (pkgJson?.scripts?.start) {
+    return pkgRunner === "npm run" ? "npm start" : `${pkgRunner} start`;
+  }
+
+  return "";
+}
+
 function buildDefaultConfig(
   _name: string,
   hasDockerCompose: boolean,
   detectedUrls: string[],
+  detectedServerCommand: string,
   existing?: ProjectConfig
 ): ProjectConfig {
   const settings = loadSettings();
   const defStart = settings.defaultStartup || {};
+
+  const resolvedUrls =
+    existing?.urls && existing.urls.length > 0
+      ? existing.urls
+      : existing?.browser === "none"
+      ? []
+      : detectedUrls;
+
+  const resolvedServerCommand =
+    existing?.serverCommand && existing.serverCommand.trim().length > 0
+      ? existing.serverCommand
+      : detectedServerCommand;
 
   return {
     favorite: existing?.favorite ?? false,
@@ -141,7 +258,7 @@ function buildDefaultConfig(
     ideCustomCommand: existing?.ideCustomCommand ?? "",
     browser: existing?.browser,
     browserCustomCommand: existing?.browserCustomCommand ?? "",
-    serverCommand: existing?.serverCommand ?? "",
+    serverCommand: resolvedServerCommand,
     stopOthersOnSwitch:
       existing?.stopOthersOnSwitch ??
       (hasDockerCompose && (defStart.stopOthersOnSwitch ?? true)),
@@ -152,9 +269,9 @@ function buildDefaultConfig(
       existing?.openPhpStormOnSwitch ?? defStart.openIdeOnSwitch ?? true,
     openChromeOnSwitch:
       existing?.openChromeOnSwitch ??
-      (defStart.openBrowserOnSwitch !== false && detectedUrls.length > 0),
+      (defStart.openBrowserOnSwitch !== false && resolvedUrls.length > 0),
     chromeProfile: existing?.chromeProfile ?? "Default",
-    urls: existing?.urls ?? detectedUrls,
+    urls: resolvedUrls,
     sshSessions: existing?.sshSessions ?? [],
     lastOpenedAt: existing?.lastOpenedAt ?? 0,
   };
@@ -180,6 +297,8 @@ interface CachedProjectStaticMeta {
   hasDockerCompose: boolean;
   composeServices: string[];
   detectedUrls: string[];
+  detectedServerCommand: string;
+  isSelfApp: boolean;
 }
 
 const projectStaticMetaCache = new Map<string, CachedProjectStaticMeta>();
@@ -265,14 +384,30 @@ export async function scanProjects(forceRefresh = false): Promise<ProjectInfo[]>
       }
 
       const env = parseEnvFile(path.join(projectPath, ".env"));
+      const pkgJson = readPackageJson(projectPath);
+      const isSelfApp = isSelfProjectPath(projectPath);
+      const hasDockerCompose = composeFile !== null;
+      const isDesktopApp =
+        isSelfApp ||
+        fs.existsSync(path.join(projectPath, "src-tauri")) ||
+        Boolean(pkgJson?.dependencies?.electron || pkgJson?.devDependencies?.electron);
+
       const detectedUrls = detectUrlsForProject(
         entry.name,
         projectPath,
         env,
-        composeContent
+        composeContent,
+        pkgJson,
+        isDesktopApp
+      );
+      const detectedServerCommand = detectServerCommandForProject(
+        entry.name,
+        projectPath,
+        hasDockerCompose,
+        pkgJson,
+        isDesktopApp
       );
       const gitRemote = detectGitRemote(projectPath);
-      const hasDockerCompose = composeFile !== null;
 
       staticMeta = {
         mtimeMs: dirMtimeMs,
@@ -281,6 +416,8 @@ export async function scanProjects(forceRefresh = false): Promise<ProjectInfo[]>
         hasDockerCompose,
         composeServices,
         detectedUrls,
+        detectedServerCommand,
+        isSelfApp,
       };
       projectStaticMetaCache.set(projectPath, staticMeta);
     }
@@ -299,6 +436,7 @@ export async function scanProjects(forceRefresh = false): Promise<ProjectInfo[]>
       entry.name,
       staticMeta.hasDockerCompose,
       staticMeta.detectedUrls,
+      staticMeta.detectedServerCommand,
       savedConfigs[entry.name]
     );
 
@@ -310,6 +448,8 @@ export async function scanProjects(forceRefresh = false): Promise<ProjectInfo[]>
       composeFile: staticMeta.composeFile,
       composeServices: staticMeta.composeServices,
       detectedUrls: staticMeta.detectedUrls,
+      detectedServerCommand: staticMeta.detectedServerCommand,
+      isSelfApp: staticMeta.isSelfApp,
       runningContainers: projectContainers,
       runningServers: projectServers,
       isRunning: projectContainers.length > 0 || projectServers.length > 0,
@@ -320,8 +460,10 @@ export async function scanProjects(forceRefresh = false): Promise<ProjectInfo[]>
   projects.sort((a, b) => {
     if (a.config.favorite && !b.config.favorite) return -1;
     if (!a.config.favorite && b.config.favorite) return 1;
-    if (a.isRunning && !b.isRunning) return -1;
-    if (!a.isRunning && b.isRunning) return 1;
+    const aActive = a.isRunning && !a.isSelfApp;
+    const bActive = b.isRunning && !b.isSelfApp;
+    if (aActive && !bActive) return -1;
+    if (!aActive && bActive) return 1;
     return a.name.localeCompare(b.name);
   });
 

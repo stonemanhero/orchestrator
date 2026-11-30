@@ -5,6 +5,7 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  FolderOpen,
   GitBranch,
   Globe,
   KeyRound,
@@ -12,9 +13,11 @@ import {
   RefreshCw,
   Server,
   Square,
+  Star,
   StickyNote,
   Terminal,
   Trash2,
+  Zap,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -38,6 +41,70 @@ import { CustomSelect } from "../ui/CustomSelect";
 
 type ManageTab = "startup" | "ide" | "browser" | "docker" | "ssh";
 
+interface ParsedPort {
+  key: string;
+  published: boolean;
+  hostPort?: string;
+  containerPort: string;
+  httpUrl?: string;
+}
+
+const HTTP_CONTAINER_PORTS = new Set(["80", "443", "3000", "5173", "8000", "8080", "8081", "8088"]);
+
+function parseDockerPorts(rawPorts?: string): ParsedPort[] {
+  if (!rawPorts || !rawPorts.trim()) return [];
+  const seen = new Set<string>();
+  const parsed: ParsedPort[] = [];
+
+  for (const part of rawPorts.split(",").map((p) => p.trim()).filter(Boolean)) {
+    // Published mapping e.g. "0.0.0.0:8088->80/tcp" or "[::]:80->80/tcp"
+    const mapMatch = part.match(/:(\d+)->(\d+)(?:\/(tcp|udp))?$/i);
+    if (mapMatch) {
+      const hostPort = mapMatch[1];
+      const containerPort = mapMatch[2];
+      const key = `pub:${hostPort}->${containerPort}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const isHttp =
+        HTTP_CONTAINER_PORTS.has(containerPort) ||
+        HTTP_CONTAINER_PORTS.has(hostPort);
+      const httpUrl = isHttp
+        ? hostPort === "80"
+          ? "http://localhost"
+          : hostPort === "443"
+          ? "https://localhost"
+          : `http://localhost:${hostPort}`
+        : undefined;
+      parsed.push({
+        key,
+        published: true,
+        hostPort,
+        containerPort,
+        httpUrl,
+      });
+      continue;
+    }
+
+    // Internal/exposed port e.g. "3306/tcp"
+    const expMatch = part.match(/^(\d+)(?:\/(tcp|udp))?$/i);
+    if (expMatch) {
+      const containerPort = expMatch[1];
+      const key = `exp:${containerPort}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      parsed.push({
+        key,
+        published: false,
+        containerPort,
+      });
+    }
+  }
+
+  // Show published ports first, then internal ports
+  parsed.sort((a, b) => Number(b.published) - Number(a.published));
+  return parsed;
+}
+
 export function ProjectManageView({
   selectedProject,
   busyProject,
@@ -52,6 +119,7 @@ export function ProjectManageView({
   chromeProfiles,
   getSwitchSummary,
   onUpdateProjectConfig,
+  onToggleFavorite,
   onSwitchProject,
   onRequestStopDocker,
   onOpenPhpStorm,
@@ -81,6 +149,7 @@ export function ProjectManageView({
     patch: Partial<ProjectConfig>,
     actionKey?: string
   ) => Promise<void> | void;
+  onToggleFavorite: (proj: ProjectInfo, patch: Partial<ProjectConfig>) => void;
   onSwitchProject: (name: string) => void;
   onRequestStopDocker: (proj: ProjectInfo) => void;
   onOpenPhpStorm: (name: string) => void;
@@ -107,7 +176,7 @@ export function ProjectManageView({
 }) {
   const [activeTab, setActiveTab] = useState<ManageTab>("startup");
   const [serverCmdDraft, setServerCmdDraft] = useState(
-    selectedProject.config.serverCommand || ""
+    selectedProject.config.serverCommand || selectedProject.detectedServerCommand || ""
   );
   const [newUrlInput, setNewUrlInput] = useState("");
   const [serviceCommands, setServiceCommands] = useState<Record<string, string>>({});
@@ -124,15 +193,23 @@ export function ProjectManageView({
 
   useEffect(() => {
     setSshDropdownOpen(false);
-    setServerCmdDraft(selectedProject.config.serverCommand || "");
+    setServerCmdDraft(
+      selectedProject.config.serverCommand ||
+        selectedProject.detectedServerCommand ||
+        ""
+    );
     if (!selectedProject.hasDockerCompose && activeTab === "docker") {
       setActiveTab("startup");
     }
   }, [selectedProject.name, selectedProject.hasDockerCompose]);
 
   useEffect(() => {
-    setServerCmdDraft(selectedProject.config.serverCommand || "");
-  }, [selectedProject.config.serverCommand]);
+    setServerCmdDraft(
+      selectedProject.config.serverCommand ||
+        selectedProject.detectedServerCommand ||
+        ""
+    );
+  }, [selectedProject.config.serverCommand, selectedProject.detectedServerCommand]);
 
   useEffect(() => {
     if (!sshDropdownOpen) return;
@@ -157,6 +234,7 @@ export function ProjectManageView({
   const isOpeningIde = isActionPending(`ide:${selectedProject.name}`);
   const isOpeningBrowser = isActionPending(`browser:${selectedProject.name}`);
   const isOpeningHostTerminal = isActionPending(`terminal:${selectedProject.name}`);
+  const isTogglingFav = isActionPending(`favorite:${selectedProject.name}`);
   const isSavingServerCmd = isActionPending(`server-cmd:${selectedProject.name}`);
   const isAddingUrl = isActionPending(`url-add:${selectedProject.name}`);
   const isAddingSsh = isActionPending(`ssh-add:${selectedProject.name}`);
@@ -165,6 +243,18 @@ export function ProjectManageView({
   const runningServersCount = selectedProject.runningServers?.length || 0;
   const totalRunningCount = runningContainersCount + runningServersCount;
   const sshCount = (selectedProject.config.sshSessions || []).length;
+  const effectiveServerCmd = (
+    selectedProject.config.serverCommand ||
+    selectedProject.detectedServerCommand ||
+    ""
+  ).trim();
+  const hasNotes = Boolean(selectedProject.config.notes?.trim());
+  const isStaticHtml =
+    !selectedProject.hasDockerCompose &&
+    !effectiveServerCmd &&
+    (selectedProject.config.urls || selectedProject.detectedUrls || []).some((u) =>
+      u.startsWith("file://")
+    );
 
   const tabs: { id: ManageTab; label: string; icon: React.ReactNode; badge?: number }[] = [
     { id: "startup", label: "Startup & Server", icon: <Play className="w-3.5 h-3.5" /> },
@@ -191,217 +281,351 @@ export function ProjectManageView({
   return (
     <div className="flex-1 overflow-y-auto p-4 sm:p-6">
       <div className="w-full space-y-4">
-        {/* Project Status & Action Header Card */}
-        <div className="bg-th-bg-panel border border-th-border rounded-lg p-4 sm:p-5 flex flex-col gap-4">
-          <div className="flex flex-col xl:flex-row xl:items-start xl:justify-between gap-4">
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <h1 className="text-lg sm:text-xl font-bold text-white truncate">
-                  {selectedProject.name}
-                </h1>
-                {selectedProject.isRunning ? (
-                  <span className="px-2.5 py-0.5 rounded text-xs font-semibold bg-th-accent/20 text-th-highlight border border-th-accent shrink-0">
-                    ACTIVE ({totalRunningCount} running)
-                  </span>
-                ) : selectedProject.hasDockerCompose ||
-                  selectedProject.config.serverCommand?.trim() ? (
-                  <span className="px-2.5 py-0.5 rounded text-xs bg-th-bg-card text-th-text-muted border border-th-border shrink-0">
-                    Stopped
-                  </span>
-                ) : (
-                  <span className="px-2.5 py-0.5 rounded text-xs bg-th-bg-card text-th-text-muted border border-th-border shrink-0">
-                    No Docker / Server
-                  </span>
-                )}
-              </div>
-              <p className="text-xs text-th-text-muted font-mono mt-1 break-all">
-                {selectedProject.path}
-              </p>
-              {selectedProject.gitRemote && (
-                <p className="text-xs text-th-text-muted font-mono mt-1 flex items-center gap-1.5 break-all">
-                  <GitBranch className="w-3.5 h-3.5 text-th-highlight shrink-0" />
-                  <span>{selectedProject.gitRemote}</span>
-                </p>
-              )}
-              <p className="text-xs text-th-highlight mt-1.5">
-                <strong>On Activate:</strong> {getSwitchSummary(selectedProject)}
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {selectedProject.isRunning ? (
-                <button
-                  onClick={() => onRequestStopDocker(selectedProject)}
-                  disabled={isAnyBusy || isStopping}
-                  className={`h-8 whitespace-nowrap shrink-0 flex items-center gap-1.5 px-3.5 rounded-md text-xs font-medium transition cursor-pointer ${BTN_RED}`}
-                >
-                  {isStopping ? (
-                    <RefreshCw className="w-3.5 h-3.5 shrink-0 animate-spin" />
-                  ) : (
-                    <Square className="w-3.5 h-3.5 shrink-0" />
-                  )}
-                  <span>{isStopping ? "Stopping..." : "Stop"}</span>
-                </button>
-              ) : (
-                <button
-                  onClick={() => onSwitchProject(selectedProject.name)}
-                  disabled={!selectedCanActivate || isAnyBusy || isActivating}
-                  title={getSwitchSummary(selectedProject)}
-                  className={`h-8 whitespace-nowrap shrink-0 flex items-center gap-1.5 px-4 rounded-md text-xs font-semibold transition ${
-                    !selectedCanActivate
-                      ? "bg-th-bg-panel border border-th-bg-card text-[#484f58] cursor-not-allowed"
-                      : `cursor-pointer ${BTN_GREEN}`
-                  }`}
-                >
-                  {isActivating ? (
-                    <RefreshCw className="w-3.5 h-3.5 shrink-0 animate-spin" />
-                  ) : (
-                    <Play className="w-3.5 h-3.5 shrink-0" />
-                  )}
-                  <span>{isActivating ? "Activating..." : "Activate"}</span>
-                </button>
-              )}
-
-              <button
-                onClick={() => onOpenPhpStorm(selectedProject.name)}
-                disabled={isOpeningIde}
-                title={`Open in ${selectedProjIde.shortLabel}`}
-                className="h-8 whitespace-nowrap shrink-0 flex items-center gap-1.5 px-3 rounded-md border text-xs font-medium transition bg-th-bg-card hover:bg-th-border border-th-border text-th-text-main cursor-pointer"
-              >
-                {isOpeningIde ? (
-                  <RefreshCw className="w-3.5 h-3.5 shrink-0 animate-spin text-th-highlight" />
-                ) : (
-                  <Code2 className="w-3.5 h-3.5 shrink-0" />
-                )}
-                <span>IDE</span>
-              </button>
-
-              <button
-                onClick={() => onOpenChrome(selectedProject)}
-                disabled={!selectedHasWeb || isOpeningBrowser}
-                title={
-                  selectedHasWeb
-                    ? `Open in ${selectedProjBrowser.shortLabel}`
-                    : "No browser URL configured"
-                }
-                className={`h-8 whitespace-nowrap shrink-0 flex items-center gap-1.5 px-3 rounded-md border text-xs font-medium transition ${
-                  !selectedHasWeb
-                    ? "bg-th-bg-panel border-th-bg-card text-[#484f58] cursor-not-allowed"
-                    : "bg-th-bg-card hover:bg-th-border border-th-border text-th-text-main cursor-pointer"
+        {/* SECTION 1: Project Overview Header Card */}
+        <div className="bg-th-bg-panel border border-th-border rounded-xl overflow-hidden">
+          <div className="px-5 py-4 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+            <div className="flex items-center gap-3.5 min-w-0">
+              <div
+                className={`w-10 h-10 rounded-lg border flex items-center justify-center shrink-0 ${
+                  selectedProject.isRunning
+                    ? "bg-th-accent/20 border-th-accent/70 text-th-highlight"
+                    : "bg-th-bg-card border-th-border text-th-text-muted"
                 }`}
               >
-                {isOpeningBrowser ? (
-                  <RefreshCw className="w-3.5 h-3.5 shrink-0 animate-spin text-th-highlight" />
+                {selectedProject.hasDockerCompose ? (
+                  <Box className="w-5 h-5" />
+                ) : effectiveServerCmd ? (
+                  <Server className="w-5 h-5" />
+                ) : selectedHasWeb ? (
+                  <Globe className="w-5 h-5" />
                 ) : (
-                  <Globe className="w-3.5 h-3.5 shrink-0" />
+                  <FolderOpen className="w-5 h-5" />
                 )}
-                <span>Browser</span>
-              </button>
+              </div>
 
-              <button
-                onClick={() => onOpenTerminal(selectedProject.name)}
-                disabled={isOpeningHostTerminal}
-                className="h-8 whitespace-nowrap shrink-0 flex items-center gap-1.5 px-3 rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-th-text-main text-xs font-medium transition cursor-pointer"
-              >
-                {isOpeningHostTerminal ? (
-                  <RefreshCw className="w-3.5 h-3.5 shrink-0 animate-spin text-th-highlight" />
-                ) : (
-                  <Terminal className="w-3.5 h-3.5 shrink-0" />
-                )}
-                <span>Host Terminal</span>
-              </button>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="text-lg sm:text-xl font-bold text-white tracking-tight truncate">
+                    {selectedProject.name}
+                  </h1>
 
-              <button
-                onClick={() => onOpenNotesModal(selectedProject)}
-                title={
-                  selectedProject.config.notes?.trim()
-                    ? `Notes: ${selectedProject.config.notes}`
-                    : "Add or view project notes"
-                }
-                className="h-8 whitespace-nowrap shrink-0 flex items-center gap-1.5 px-3 rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-th-text-main text-xs font-medium transition cursor-pointer"
-              >
-                <StickyNote
-                  className={`w-3.5 h-3.5 shrink-0 ${
-                    selectedProject.config.notes?.trim()
-                      ? "text-th-highlight"
-                      : "text-th-text-muted"
-                  }`}
-                />
-                <span>Notes</span>
-              </button>
-
-              {/* SSH Quick Access Button / Dropdown */}
-              {sshCount === 1 && (
-                <button
-                  onClick={() =>
-                    onOpenSsh(
-                      selectedProject.name,
-                      selectedProject.config.sshSessions![0],
-                      `ssh-header:${selectedProject.name}`
-                    )
-                  }
-                  disabled={isActionPending(`ssh-header:${selectedProject.name}`)}
-                  title={`Launch SSH: ${selectedProject.config.sshSessions![0].command}`}
-                  className="h-8 whitespace-nowrap shrink-0 flex items-center gap-1.5 px-3 rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-th-text-main text-xs font-medium transition cursor-pointer"
-                >
-                  {isActionPending(`ssh-header:${selectedProject.name}`) ? (
-                    <RefreshCw className="w-3.5 h-3.5 shrink-0 animate-spin text-th-highlight" />
-                  ) : (
-                    <KeyRound className="w-3.5 h-3.5 shrink-0 text-th-highlight" />
-                  )}
-                  <span>
-                    {selectedProject.config.sshSessions![0].label
-                      ? `SSH (${selectedProject.config.sshSessions![0].label})`
-                      : "SSH Access"}
-                  </span>
-                </button>
-              )}
-
-              {sshCount > 1 && (
-                <div ref={sshDropdownRef} className="relative shrink-0">
                   <button
                     type="button"
-                    onClick={() => setSshDropdownOpen((prev) => !prev)}
-                    title="Choose an SSH session to launch"
-                    className="h-8 whitespace-nowrap flex items-center gap-1.5 px-3 rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-th-text-main text-xs font-medium transition cursor-pointer"
+                    onClick={() =>
+                      onToggleFavorite(selectedProject, {
+                        favorite: !selectedProject.config.favorite,
+                      })
+                    }
+                    disabled={isTogglingFav}
+                    title={
+                      selectedProject.config.favorite
+                        ? "Remove from Favorites"
+                        : "Add to Favorites"
+                    }
+                    className={`p-1 rounded transition cursor-pointer ${
+                      selectedProject.config.favorite
+                        ? "text-th-highlight hover:bg-th-bg-card"
+                        : "text-th-border hover:text-th-text-muted hover:bg-th-bg-card"
+                    }`}
                   >
-                    <KeyRound className="w-3.5 h-3.5 shrink-0 text-th-highlight" />
-                    <span>SSH Access ({sshCount})</span>
-                    <ChevronDown
-                      className={`w-3.5 h-3.5 text-th-text-muted transition-transform ${
-                        sshDropdownOpen ? "rotate-180" : ""
-                      }`}
-                    />
+                    {isTogglingFav ? (
+                      <RefreshCw className="w-4 h-4 animate-spin text-th-highlight" />
+                    ) : (
+                      <Star className="w-4 h-4 fill-current" />
+                    )}
                   </button>
 
-                  {sshDropdownOpen && (
-                    <div className="absolute right-0 top-full mt-1.5 z-40 w-64 rounded-md bg-th-bg-panel border border-th-border shadow-2xl py-1 divide-y divide-th-bg-card">
-                      {(selectedProject.config.sshSessions || []).map((ssh, idx) => (
-                        <button
-                          key={ssh.id}
-                          type="button"
-                          onClick={() => {
-                            setSshDropdownOpen(false);
-                            onOpenSsh(selectedProject.name, ssh, `ssh-open:${ssh.id}`);
-                          }}
-                          className="w-full px-3 py-2 text-left hover:bg-th-bg-card transition flex items-start gap-2.5 cursor-pointer"
-                        >
-                          <KeyRound className="w-3.5 h-3.5 text-th-highlight shrink-0 mt-0.5" />
-                          <div className="min-w-0 flex-1">
-                            <div className="text-xs font-semibold text-th-text-main truncate">
-                              {ssh.label || `SSH Session #${idx + 1}`}
-                            </div>
-                            <div className="text-[11px] text-th-text-muted font-mono truncate">
-                              {ssh.command}
-                            </div>
-                          </div>
-                        </button>
-                      ))}
-                    </div>
+                  {selectedProject.isRunning ? (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-th-accent/20 text-th-highlight border border-th-accent shrink-0">
+                      <span className="w-1.5 h-1.5 rounded-full bg-th-highlight" />
+                      {selectedProject.isSelfApp
+                        ? "RUNNING APP"
+                        : `ACTIVE • ${totalRunningCount} running`}
+                    </span>
+                  ) : selectedProject.hasDockerCompose || effectiveServerCmd ? (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-th-bg-card text-th-text-muted border border-th-border shrink-0">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#484f58]" />
+                      Stopped
+                    </span>
+                  ) : isStaticHtml ? (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-th-bg-card text-th-text-muted border border-th-border shrink-0">
+                      Static HTML
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-th-bg-card text-th-text-muted border border-th-border shrink-0">
+                      No Docker / Server
+                    </span>
                   )}
                 </div>
+              </div>
+            </div>
+
+            {/* Compact environment summary pills */}
+            <div className="flex flex-wrap items-center gap-2 text-[11px]">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-th-bg-input border border-th-border text-th-text-muted">
+                <Code2 className="w-3.5 h-3.5 text-th-highlight" />
+                <span className="text-th-text-main font-medium">
+                  {selectedProjIde.shortLabel}
+                </span>
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-th-bg-input border border-th-border text-th-text-muted">
+                <Globe className="w-3.5 h-3.5 text-th-highlight" />
+                <span className="text-th-text-main font-medium">
+                  {selectedHasWeb ? selectedProjBrowser.shortLabel : "No Browser"}
+                </span>
+              </span>
+              {selectedProject.hasDockerCompose && (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-th-bg-input border border-th-border text-th-text-muted">
+                  <Box className="w-3.5 h-3.5 text-th-highlight" />
+                  <span className="text-th-text-main font-medium">
+                    {selectedProject.composeServices.length} containers
+                  </span>
+                </span>
               )}
             </div>
+          </div>
+
+          {/* Metadata Strip */}
+          <div
+            className={`px-5 py-3 bg-th-bg-input/70 border-t border-th-border grid grid-cols-1 gap-3 text-xs ${
+              selectedProject.gitRemote ? "lg:grid-cols-3" : "lg:grid-cols-2"
+            }`}
+          >
+            <div className="min-w-0 flex items-start gap-2">
+              <FolderOpen className="w-3.5 h-3.5 text-th-text-muted shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-th-text-muted">
+                  Directory
+                </div>
+                <div
+                  title={selectedProject.path}
+                  className="font-mono text-th-text-main truncate mt-0.5 select-text"
+                >
+                  {selectedProject.path}
+                </div>
+              </div>
+            </div>
+
+            {selectedProject.gitRemote && (
+              <div className="min-w-0 flex items-start gap-2">
+                <GitBranch className="w-3.5 h-3.5 text-th-highlight shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-th-text-muted">
+                    Repository
+                  </div>
+                  <div
+                    title={selectedProject.gitRemote}
+                    className="font-mono text-th-text-main truncate mt-0.5 select-text"
+                  >
+                    {selectedProject.gitRemote}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="min-w-0 flex items-start gap-2">
+              <Zap className="w-3.5 h-3.5 text-th-highlight shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-th-text-muted">
+                  On Activate
+                </div>
+                <div
+                  title={getSwitchSummary(selectedProject)}
+                  className="text-th-highlight truncate mt-0.5"
+                >
+                  {getSwitchSummary(selectedProject)}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* SECTION 2: Dedicated Quick Actions Bar */}
+        <div className="bg-th-bg-panel border border-th-border rounded-xl px-5 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-th-text-muted mr-1">
+              Actions
+            </span>
+
+            {selectedProject.isRunning ? (
+              <button
+                onClick={() => onRequestStopDocker(selectedProject)}
+                disabled={isAnyBusy || isStopping}
+                className={`h-8 whitespace-nowrap shrink-0 flex items-center gap-1.5 px-3.5 rounded-md text-xs font-semibold transition cursor-pointer ${BTN_RED}`}
+              >
+                {isStopping ? (
+                  <RefreshCw className="w-3.5 h-3.5 shrink-0 animate-spin" />
+                ) : (
+                  <Square className="w-3.5 h-3.5 shrink-0" />
+                )}
+                <span>{isStopping ? "Stopping..." : "Stop"}</span>
+              </button>
+            ) : (
+              <button
+                onClick={() => onSwitchProject(selectedProject.name)}
+                disabled={!selectedCanActivate || isAnyBusy || isActivating}
+                title={getSwitchSummary(selectedProject)}
+                className={`h-8 whitespace-nowrap shrink-0 flex items-center gap-1.5 px-4 rounded-md text-xs font-semibold transition ${
+                  !selectedCanActivate
+                    ? "bg-th-bg-input border border-th-bg-card text-[#484f58] cursor-not-allowed"
+                    : `cursor-pointer ${BTN_GREEN}`
+                }`}
+              >
+                {isActivating ? (
+                  <RefreshCw className="w-3.5 h-3.5 shrink-0 animate-spin" />
+                ) : (
+                  <Play className="w-3.5 h-3.5 shrink-0" />
+                )}
+                <span>{isActivating ? "Activating..." : "Activate"}</span>
+              </button>
+            )}
+
+            <span className="hidden sm:inline-block h-5 w-px bg-th-border mx-1" />
+
+            <button
+              onClick={() => onOpenPhpStorm(selectedProject.name)}
+              disabled={isOpeningIde}
+              title={`Open in ${selectedProjIde.shortLabel}`}
+              className="h-8 whitespace-nowrap shrink-0 flex items-center gap-1.5 px-3 rounded-md border text-xs font-medium transition bg-th-bg-card hover:bg-th-border border-th-border text-th-text-main cursor-pointer"
+            >
+              {isOpeningIde ? (
+                <RefreshCw className="w-3.5 h-3.5 shrink-0 animate-spin text-th-highlight" />
+              ) : (
+                <Code2 className="w-3.5 h-3.5 shrink-0 text-th-text-muted" />
+              )}
+              <span>IDE</span>
+            </button>
+
+            <button
+              onClick={() => onOpenChrome(selectedProject)}
+              disabled={!selectedHasWeb || isOpeningBrowser}
+              title={
+                selectedHasWeb
+                  ? `Open in ${selectedProjBrowser.shortLabel}`
+                  : "No browser URL configured"
+              }
+              className={`h-8 whitespace-nowrap shrink-0 flex items-center gap-1.5 px-3 rounded-md border text-xs font-medium transition ${
+                !selectedHasWeb
+                  ? "bg-th-bg-input border-th-bg-card text-[#484f58] cursor-not-allowed"
+                  : "bg-th-bg-card hover:bg-th-border border-th-border text-th-text-main cursor-pointer"
+              }`}
+            >
+              {isOpeningBrowser ? (
+                <RefreshCw className="w-3.5 h-3.5 shrink-0 animate-spin text-th-highlight" />
+              ) : (
+                <Globe
+                  className={`w-3.5 h-3.5 shrink-0 ${
+                    selectedHasWeb ? "text-th-text-muted" : ""
+                  }`}
+                />
+              )}
+              <span>Browser</span>
+            </button>
+
+            <button
+              onClick={() => onOpenTerminal(selectedProject.name)}
+              disabled={isOpeningHostTerminal}
+              className="h-8 whitespace-nowrap shrink-0 flex items-center gap-1.5 px-3 rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-th-text-main text-xs font-medium transition cursor-pointer"
+            >
+              {isOpeningHostTerminal ? (
+                <RefreshCw className="w-3.5 h-3.5 shrink-0 animate-spin text-th-highlight" />
+              ) : (
+                <Terminal className="w-3.5 h-3.5 shrink-0 text-th-text-muted" />
+              )}
+              <span>Host Terminal</span>
+            </button>
+
+            <button
+              onClick={() => onOpenNotesModal(selectedProject)}
+              title={
+                hasNotes
+                  ? `Notes: ${selectedProject.config.notes}`
+                  : "Add or view project notes"
+              }
+              className="h-8 whitespace-nowrap shrink-0 flex items-center gap-1.5 px-3 rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-th-text-main text-xs font-medium transition cursor-pointer"
+            >
+              <StickyNote
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  hasNotes ? "text-th-highlight" : "text-th-text-muted"
+                }`}
+              />
+              <span>Notes</span>
+              {hasNotes && (
+                <span className="w-1.5 h-1.5 rounded-full bg-th-highlight" />
+              )}
+            </button>
+
+            {/* SSH Quick Access Button / Dropdown */}
+            {sshCount === 1 && (
+              <button
+                onClick={() =>
+                  onOpenSsh(
+                    selectedProject.name,
+                    selectedProject.config.sshSessions![0],
+                    `ssh-header:${selectedProject.name}`
+                  )
+                }
+                disabled={isActionPending(`ssh-header:${selectedProject.name}`)}
+                title={`Launch SSH: ${selectedProject.config.sshSessions![0].command}`}
+                className="h-8 whitespace-nowrap shrink-0 flex items-center gap-1.5 px-3 rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-th-text-main text-xs font-medium transition cursor-pointer"
+              >
+                {isActionPending(`ssh-header:${selectedProject.name}`) ? (
+                  <RefreshCw className="w-3.5 h-3.5 shrink-0 animate-spin text-th-highlight" />
+                ) : (
+                  <KeyRound className="w-3.5 h-3.5 shrink-0 text-th-highlight" />
+                )}
+                <span>
+                  {selectedProject.config.sshSessions![0].label
+                    ? `SSH (${selectedProject.config.sshSessions![0].label})`
+                    : "SSH Access"}
+                </span>
+              </button>
+            )}
+
+            {sshCount > 1 && (
+              <div ref={sshDropdownRef} className="relative shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setSshDropdownOpen((prev) => !prev)}
+                  title="Choose an SSH session to launch"
+                  className="h-8 whitespace-nowrap flex items-center gap-1.5 px-3 rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-th-text-main text-xs font-medium transition cursor-pointer"
+                >
+                  <KeyRound className="w-3.5 h-3.5 shrink-0 text-th-highlight" />
+                  <span>SSH Access ({sshCount})</span>
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 text-th-text-muted transition-transform ${
+                      sshDropdownOpen ? "rotate-180" : ""
+                    }`}
+                  />
+                </button>
+
+                {sshDropdownOpen && (
+                  <div className="absolute left-0 top-full mt-1.5 z-40 w-64 rounded-md bg-th-bg-panel border border-th-border shadow-2xl py-1 divide-y divide-th-bg-card">
+                    {(selectedProject.config.sshSessions || []).map((ssh, idx) => (
+                      <button
+                        key={ssh.id}
+                        type="button"
+                        onClick={() => {
+                          setSshDropdownOpen(false);
+                          onOpenSsh(selectedProject.name, ssh, `ssh-open:${ssh.id}`);
+                        }}
+                        className="w-full px-3 py-2 text-left hover:bg-th-bg-card transition flex items-start gap-2.5 cursor-pointer"
+                      >
+                        <KeyRound className="w-3.5 h-3.5 text-th-highlight shrink-0 mt-0.5" />
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-semibold text-th-text-main truncate">
+                            {ssh.label || `SSH Session #${idx + 1}`}
+                          </div>
+                          <div className="text-[11px] text-th-text-muted font-mono truncate">
+                            {ssh.command}
+                          </div>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
@@ -867,12 +1091,39 @@ export function ProjectManageView({
 
         {/* TAB 4: Docker Containers */}
         {activeTab === "docker" && selectedProject.hasDockerCompose && (
-          <div className="bg-th-bg-panel border border-th-border rounded-lg p-4 sm:p-5 space-y-3">
-            <h2 className="text-sm font-semibold text-white border-b border-th-border pb-2">
-              Docker Containers ({selectedProject.composeFile})
-            </h2>
+          <div className="bg-th-bg-panel border border-th-border rounded-xl p-4 sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-th-border pb-3">
+              <div className="flex items-center gap-2.5">
+                <Box className="w-4 h-4 text-th-highlight shrink-0" />
+                <h2 className="text-sm font-semibold text-white">
+                  Docker Containers
+                </h2>
+                {selectedProject.composeFile && (
+                  <span className="px-2 py-0.5 rounded bg-th-bg-input border border-th-border text-[11px] font-mono text-th-text-muted">
+                    {selectedProject.composeFile}
+                  </span>
+                )}
+              </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <span
+                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${
+                  runningContainersCount > 0
+                    ? "bg-th-accent/15 border-th-accent text-th-highlight"
+                    : "bg-th-bg-card border-th-border text-th-text-muted"
+                }`}
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    runningContainersCount > 0 ? "bg-th-highlight" : "bg-[#484f58]"
+                  }`}
+                />
+                {runningContainersCount > 0
+                  ? `${runningContainersCount} / ${selectedProject.composeServices.length} running`
+                  : "All stopped"}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
               {selectedProject.composeServices.map((svc) => {
                 const runningContainer = selectedProject.runningContainers.find(
                   (c) =>
@@ -891,40 +1142,47 @@ export function ProjectManageView({
                 const runningSvcCmd = isActionPending(
                   `docker-cmd:${selectedProject.name}:${svc}`
                 );
+                const ports = parseDockerPorts(runningContainer?.ports);
 
                 return (
                   <div
                     key={svc}
-                    className="flex flex-col justify-between gap-2.5 p-3 rounded-md bg-th-bg-input border border-th-border"
+                    className={`rounded-lg bg-th-bg-input border flex flex-col justify-between overflow-hidden transition ${
+                      runningContainer
+                        ? "border-th-border hover:border-th-accent/60"
+                        : "border-th-border/80"
+                    }`}
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span
-                            className={`w-2 h-2 rounded-full ${
-                              runningContainer
-                                ? "bg-th-highlight"
-                                : isWpCli
-                                ? "bg-[#e3b341]"
-                                : "bg-[#484f58]"
-                            }`}
-                          />
-                          <span className="text-xs font-semibold text-th-text-main">
-                            {svc}
-                          </span>
-                          <span className="text-[11px] text-th-text-muted">
-                            {runningContainer
-                              ? runningContainer.status
+                    {/* Card Header: Service identity + pinned right action */}
+                    <div className="px-4 py-3 flex items-center justify-between gap-3 border-b border-th-bg-card/80">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                            runningContainer
+                              ? "bg-th-highlight"
                               : isWpCli
-                              ? "On-Demand CLI (docker compose run)"
-                              : "Stopped"}
-                          </span>
-                        </div>
-                        {runningContainer?.ports && (
-                          <div className="text-[11px] text-th-text-muted font-mono mt-1 truncate">
-                            {runningContainer.ports}
-                          </div>
-                        )}
+                              ? "bg-[#e3b341]"
+                              : "bg-[#484f58]"
+                          }`}
+                        />
+                        <span className="text-sm font-semibold text-white truncate">
+                          {svc}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-medium shrink-0 border ${
+                            runningContainer
+                              ? "bg-th-accent/15 border-th-accent/60 text-th-highlight"
+                              : isWpCli
+                              ? "bg-[#e3b341]/15 border-[#e3b341]/40 text-[#e3b341]"
+                              : "bg-th-bg-card border-th-border text-th-text-muted"
+                          }`}
+                        >
+                          {runningContainer
+                            ? runningContainer.status
+                            : isWpCli
+                            ? "On-Demand CLI"
+                            : "Stopped"}
+                        </span>
                       </div>
 
                       {runningContainer && (
@@ -934,69 +1192,145 @@ export function ProjectManageView({
                           }
                           disabled={openingShell}
                           title={`Open interactive bash/sh terminal inside running ${svc} container`}
-                          className="h-8 px-2.5 rounded bg-th-bg-card hover:bg-th-border border border-th-border text-xs text-th-text-main flex items-center gap-1.5 shrink-0 cursor-pointer"
+                          className="h-7 px-2.5 rounded-md bg-th-bg-card hover:bg-th-border border border-th-border text-xs font-medium text-th-text-main flex items-center gap-1.5 shrink-0 transition cursor-pointer"
                         >
                           {openingShell ? (
                             <RefreshCw className="w-3.5 h-3.5 animate-spin text-th-highlight" />
                           ) : (
-                            <Terminal className="w-3.5 h-3.5" />
+                            <Terminal className="w-3.5 h-3.5 text-th-highlight" />
                           )}
-                          <span>Container Shell</span>
+                          <span>Shell</span>
                         </button>
                       )}
                     </div>
 
-                    {isWpCli && (
-                      <div className="flex items-center gap-2 pt-1 border-t border-th-bg-card">
-                        <span className="text-xs font-mono text-th-highlight shrink-0">
-                          wp
-                        </span>
-                        <input
-                          type="text"
-                          value={cmdInputVal}
-                          onChange={(e) =>
-                            setServiceCommands((prev) => ({
-                              ...prev,
-                              [svc]: e.target.value,
-                            }))
-                          }
-                          onKeyDown={(e) => {
-                            if (
-                              e.key === "Enter" &&
-                              cmdInputVal.trim() &&
-                              !runningSvcCmd
-                            ) {
-                              onRunDockerCommand(
-                                selectedProject.name,
-                                svc,
-                                cmdInputVal.trim()
-                              );
-                            }
-                          }}
-                          placeholder="e.g. cache flush, plugin list..."
-                          className={`flex-1 min-w-0 font-mono ${INPUT_BASE}`}
-                        />
-                        <button
-                          onClick={() => {
-                            if (!cmdInputVal.trim()) return;
-                            onRunDockerCommand(
-                              selectedProject.name,
-                              svc,
-                              cmdInputVal.trim()
-                            );
-                          }}
-                          disabled={runningSvcCmd}
-                          className={`h-8 px-3 rounded-md text-xs font-medium flex items-center gap-1 shrink-0 cursor-pointer ${BTN_GREEN}`}
-                        >
-                          {runningSvcCmd ? (
-                            <RefreshCw className="w-3 h-3 animate-spin" />
-                          ) : (
-                            <Play className="w-3 h-3" />
+                    {/* Card Body */}
+                    <div className="px-4 py-3 space-y-2.5 flex-1 flex flex-col justify-between">
+                      {runningContainer ? (
+                        <div className="space-y-2.5">
+                          {runningContainer.image && (
+                            <div className="flex items-center gap-1.5 text-[11px] text-th-text-muted font-mono truncate">
+                              <span className="text-[10px] uppercase tracking-wider font-sans text-[#484f58] shrink-0">
+                                Image
+                              </span>
+                              <span className="truncate" title={runningContainer.image}>
+                                {runningContainer.image}
+                              </span>
+                            </div>
                           )}
-                          <span>Run WP-CLI</span>
-                        </button>
-                      </div>
-                    )}
+
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {ports.length > 0 ? (
+                              ports.map((p) =>
+                                p.published && p.httpUrl ? (
+                                  <button
+                                    key={p.key}
+                                    type="button"
+                                    onClick={() =>
+                                      onOpenChrome(selectedProject, p.httpUrl)
+                                    }
+                                    title={`Open ${p.httpUrl} in browser`}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-th-accent/15 hover:bg-th-accent/25 border border-th-accent/50 text-[11px] font-mono text-th-highlight transition cursor-pointer"
+                                  >
+                                    <span>
+                                      :{p.hostPort} → {p.containerPort}
+                                    </span>
+                                    <ExternalLink className="w-2.5 h-2.5 opacity-80" />
+                                  </button>
+                                ) : p.published ? (
+                                  <span
+                                    key={p.key}
+                                    className="inline-flex items-center px-2 py-0.5 rounded bg-th-bg-card border border-th-border text-[11px] font-mono text-th-text-main"
+                                  >
+                                    :{p.hostPort} → {p.containerPort}
+                                  </span>
+                                ) : (
+                                  <span
+                                    key={p.key}
+                                    title="Internal container port"
+                                    className="inline-flex items-center px-2 py-0.5 rounded bg-th-bg-panel border border-th-border/70 text-[11px] font-mono text-th-text-muted"
+                                  >
+                                    {p.containerPort}/tcp
+                                  </span>
+                                )
+                              )
+                            ) : (
+                              <span className="text-[11px] text-[#484f58]">
+                                No exposed ports
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      ) : !isWpCli ? (
+                        <div className="text-[11px] text-th-text-muted">
+                          Container is stopped. Click{" "}
+                          <span className="text-th-text-main font-medium">Activate</span>{" "}
+                          to start this service.
+                        </div>
+                      ) : null}
+
+                      {isWpCli && (
+                        <div className="space-y-2">
+                          <div className="text-[11px] text-th-text-muted">
+                            Runs one-off commands via{" "}
+                            <code className="font-mono text-th-text-main">
+                              docker compose run --rm {svc}
+                            </code>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <div className="flex-1 min-w-0 h-8 flex items-center rounded-md bg-th-bg-panel border border-th-border focus-within:border-th-accent overflow-hidden">
+                              <span className="px-2.5 h-full flex items-center bg-th-bg-card border-r border-th-border text-xs font-mono font-semibold text-th-highlight shrink-0">
+                                wp
+                              </span>
+                              <input
+                                type="text"
+                                value={cmdInputVal}
+                                onChange={(e) =>
+                                  setServiceCommands((prev) => ({
+                                    ...prev,
+                                    [svc]: e.target.value,
+                                  }))
+                                }
+                                onKeyDown={(e) => {
+                                  if (
+                                    e.key === "Enter" &&
+                                    cmdInputVal.trim() &&
+                                    !runningSvcCmd
+                                  ) {
+                                    onRunDockerCommand(
+                                      selectedProject.name,
+                                      svc,
+                                      cmdInputVal.trim()
+                                    );
+                                  }
+                                }}
+                                placeholder="cache flush, plugin list..."
+                                className="flex-1 min-w-0 h-full px-2.5 bg-transparent text-xs font-mono text-th-text-main placeholder-th-text-muted focus:outline-none select-text"
+                              />
+                            </div>
+                            <button
+                              onClick={() => {
+                                if (!cmdInputVal.trim()) return;
+                                onRunDockerCommand(
+                                  selectedProject.name,
+                                  svc,
+                                  cmdInputVal.trim()
+                                );
+                              }}
+                              disabled={runningSvcCmd}
+                              className={`h-8 px-3 rounded-md text-xs font-medium flex items-center gap-1.5 shrink-0 cursor-pointer ${BTN_GREEN}`}
+                            >
+                              {runningSvcCmd ? (
+                                <RefreshCw className="w-3 h-3 animate-spin" />
+                              ) : (
+                                <Play className="w-3 h-3" />
+                              )}
+                              <span>Run</span>
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 );
               })}

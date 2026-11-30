@@ -1,12 +1,62 @@
 import { execFile, spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { getProjectsRoot } from "./config.ts";
 import { state } from "./state.ts";
 import type { RunningServer } from "./types.ts";
 
 const execFileAsync = promisify(execFile);
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+export const SELF_APP_ROOT = path.resolve(__dirname, "..");
+
+export function isSelfProjectPath(projectPath: string): boolean {
+  return path.resolve(projectPath) === SELF_APP_ROOT;
+}
+
+export function getSelfProjectName(projectsRoot: string): string | null {
+  return extractProjectNameFromPath(SELF_APP_ROOT, path.resolve(projectsRoot));
+}
+
+export function stopSelfApp() {
+  const cliScript = path.join(SELF_APP_ROOT, "orchestrator");
+  state.addLog(
+    path.basename(SELF_APP_ROOT),
+    "system",
+    "Stopping Orchestrator app and daemon..."
+  );
+
+  setTimeout(() => {
+    try {
+      if (fs.existsSync(cliScript)) {
+        const child = spawn("bash", [cliScript, "stop"], {
+          cwd: SELF_APP_ROOT,
+          detached: true,
+          stdio: "ignore",
+        });
+        child.unref();
+      } else {
+        const child = spawn(
+          "bash",
+          [
+            "-c",
+            'pkill -f "target/release/orchestrator" 2>/dev/null || true; wmctrl -c "Orchestrator" 2>/dev/null || true',
+          ],
+          { detached: true, stdio: "ignore" }
+        );
+        child.unref();
+      }
+    } catch {
+      // ignore
+    }
+    setTimeout(() => {
+      process.exit(0);
+    }, 250);
+  }, 250);
+}
 
 const IGNORED_PROC_NAMES = new Set([
   "phpstorm",
@@ -63,7 +113,8 @@ function extractProjectNameFromPath(
  * Scans running local servers belonging to projects inside `projectsRoot`:
  * 1. Managed server processes started by Orchestrator (`state.processes`).
  * 2. External listening TCP server processes (`ss -tlnp`) whose cwd or cmdline
- *    points inside a project directory (excluding Orchestrator itself and IDEs).
+ *    points inside a project directory (excluding IDEs).
+ * 3. Orchestrator itself if its workspace sits inside `projectsRoot`.
  */
 export async function getRunningProjectServers(
   projectsRoot: string
@@ -80,6 +131,19 @@ export async function getRunningProjectServers(
     }
     list.push(srv);
   };
+
+  // Include Orchestrator itself as running so the user can see its status and stop it
+  const selfProjectName = getSelfProjectName(resolvedRoot);
+  if (selfProjectName) {
+    seenPids.add(process.pid);
+    pushServer(selfProjectName, {
+      pid: process.pid,
+      name: "orchestrator-app",
+      port: Number(process.env.PORT || 1420),
+      command: "./orchestrator",
+      managed: false,
+    });
+  }
 
   // 1. Include running managed server processes spawned by Orchestrator
   for (const [, entry] of state.processes.entries()) {
@@ -271,10 +335,12 @@ export async function stopProjectServers(projectName: string): Promise<boolean> 
 
 export async function stopAllProjectServers(exceptProjectName?: string): Promise<void> {
   let stoppedAny = false;
+  const selfProjectName = getSelfProjectName(getProjectsRoot());
 
   for (const [, entry] of state.processes.entries()) {
     if (!entry.info.running) continue;
     if (exceptProjectName && entry.info.project === exceptProjectName) continue;
+    if (selfProjectName && entry.info.project === selfProjectName) continue;
     const pid = entry.info.pid || entry.proc.pid;
     if (pid) {
       killPidSafely(pid);
@@ -293,8 +359,9 @@ export async function stopAllProjectServers(exceptProjectName?: string): Promise
   const runningMap = await getRunningProjectServers(getProjectsRoot());
   for (const [projName, servers] of runningMap.entries()) {
     if (exceptProjectName && projName === exceptProjectName) continue;
+    if (selfProjectName && projName === selfProjectName) continue;
     for (const srv of servers) {
-      if (srv.pid) {
+      if (srv.pid && srv.pid !== process.pid && srv.pid !== process.ppid) {
         killPidSafely(srv.pid);
         stoppedAny = true;
         state.addLog(

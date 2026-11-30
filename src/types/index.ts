@@ -108,6 +108,8 @@ export interface ProjectInfo {
   composeFile: string | null;
   composeServices: string[];
   detectedUrls: string[];
+  detectedServerCommand?: string;
+  isSelfApp?: boolean;
   runningContainers: RunningContainer[];
   runningServers: RunningServer[];
   isRunning: boolean;

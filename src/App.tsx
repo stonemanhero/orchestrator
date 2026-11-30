@@ -388,14 +388,14 @@ export default function App() {
   };
 
   const runningProjects = useMemo(
-    () => projects.filter((p) => p.isRunning),
+    () => projects.filter((p) => p.isRunning && !p.isSelfApp),
     [projects]
   );
 
   const filteredProjects = useMemo(() => {
     return projects.filter((p) => {
       if (filterMode === "docker" && !p.hasDockerCompose) return false;
-      if (filterMode === "running" && !p.isRunning) return false;
+      if (filterMode === "running" && (!p.isRunning || p.isSelfApp)) return false;
       if (filterMode === "favorites" && !p.config.favorite) return false;
 
       if (!search.trim()) return true;
@@ -506,6 +506,16 @@ export default function App() {
             }),
           });
           const data = await res.json();
+          if (data.selfStopping) {
+            setTimeout(() => {
+              try {
+                window.close();
+              } catch {
+                // ignore
+              }
+            }, 150);
+            return;
+          }
           if (data.projects) setProjects(data.projects);
         } finally {
           setBusyProject(null);
@@ -694,12 +704,14 @@ export default function App() {
   };
 
   /**
-   * Activate / Stop strictly represents whether Docker or a project server can be started / stopped.
+   * Activate / Stop strictly represents whether Docker or a project server/app can be started / stopped.
    */
   const projectCanActivate = (proj: ProjectInfo): boolean => {
     const canStartDocker =
       proj.hasDockerCompose && Boolean(proj.config.startDockerOnSwitch);
-    const hasServerCmd = Boolean(proj.config.serverCommand?.trim());
+    const hasServerCmd = Boolean(
+      (proj.config.serverCommand || proj.detectedServerCommand || "").trim()
+    );
     return canStartDocker || hasServerCmd;
   };
 
@@ -707,12 +719,17 @@ export default function App() {
     const projIde = getProjectIdeInfo(proj);
     const projBrowser = getProjectBrowserInfo(proj);
     const hasWeb = projectHasWeb(proj);
-    const hasServerCmd = Boolean(proj.config.serverCommand?.trim());
+    const effectiveServerCmd = (
+      proj.config.serverCommand ||
+      proj.detectedServerCommand ||
+      ""
+    ).trim();
+    const hasServerCmd = Boolean(effectiveServerCmd);
     const canStartDocker =
       proj.hasDockerCompose && Boolean(proj.config.startDockerOnSwitch);
 
     if (!canStartDocker && !hasServerCmd) {
-      return "No Docker or server configured (configure a Server Start Command in Manage → Startup & Server)";
+      return "No Docker or server configured (configure in Startup & Server)";
     }
 
     const steps: string[] = [];
@@ -727,11 +744,15 @@ export default function App() {
     ) {
       steps.push(`Stop ${otherRunning.join(", ")}`);
     }
-    if (canStartDocker && proj.runningContainers.length === 0) {
+    if (canStartDocker) {
       steps.push("Start Docker");
     }
-    if (hasServerCmd && (proj.runningServers?.length || 0) === 0) {
-      steps.push(`Start Server (${proj.config.serverCommand!.trim()})`);
+    if (hasServerCmd) {
+      steps.push(
+        proj.isSelfApp
+          ? `Start App (${effectiveServerCmd})`
+          : `Start Server (${effectiveServerCmd})`
+      );
     }
     if (proj.config.openPhpStormOnSwitch) {
       steps.push(`Open ${projIde.shortLabel}`);
@@ -918,6 +939,7 @@ export default function App() {
             chromeProfiles={chromeProfiles}
             getSwitchSummary={getSwitchSummary}
             onUpdateProjectConfig={updateProjectConfig}
+            onToggleFavorite={handleToggleFavorite}
             onSwitchProject={handleSwitchProject}
             onRequestStopDocker={handleRequestStopDocker}
             onOpenPhpStorm={handleOpenPhpStorm}

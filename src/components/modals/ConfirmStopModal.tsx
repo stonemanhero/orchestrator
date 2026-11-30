@@ -27,13 +27,24 @@ export function ConfirmStopModal({
           <div className="space-y-1">
             <h3 className="text-sm font-bold text-white">Are you sure?</h3>
             {confirmAction.type === "stop-one" ? (
-              <p className="text-xs text-th-text-muted leading-relaxed">
-                Stop all running containers and servers for{" "}
-                <span className="font-semibold text-white">
-                  {confirmAction.project.name}
-                </span>
-                ?
-              </p>
+              confirmAction.project.isSelfApp ? (
+                <p className="text-xs text-th-text-muted leading-relaxed">
+                  Stop{" "}
+                  <span className="font-semibold text-white">
+                    {confirmAction.project.name}
+                  </span>
+                  ? This will close the Orchestrator app window and shut down its
+                  background daemon.
+                </p>
+              ) : (
+                <p className="text-xs text-th-text-muted leading-relaxed">
+                  Stop all running containers and servers for{" "}
+                  <span className="font-semibold text-white">
+                    {confirmAction.project.name}
+                  </span>
+                  ?
+                </p>
+              )
             ) : (
               <p className="text-xs text-th-text-muted leading-relaxed">
                 Stop all running containers and servers across{" "}
