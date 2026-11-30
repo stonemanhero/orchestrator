@@ -125,7 +125,7 @@ needs_tauri_rebuild() {
     return 0
   fi
   local newer
-  newer=$(find "${APP_DIR}/src-tauri" -type f \( -name "*.json" -o -name "*.toml" -o -name "*.rs" \) -newer "${TAURI_BIN}" 2>/dev/null | head -n 1)
+  newer=$(find "${APP_DIR}/src-tauri/src" "${APP_DIR}/src-tauri/capabilities" "${APP_DIR}/src-tauri/tauri.conf.json" "${APP_DIR}/src-tauri/Cargo.toml" "${APP_DIR}/src-tauri/build.rs" -type f -newer "${TAURI_BIN}" 2>/dev/null | head -n 1)
   if [ -n "$newer" ]; then
     return 0
   fi
@@ -152,7 +152,7 @@ launch_ui() {
 
   if needs_tauri_rebuild; then
     echo "==> Rebuilding native desktop binary with latest configuration..."
-    (cd "${APP_DIR}/src-tauri" && cargo build --release) || true
+    (cd "${APP_DIR}/src-tauri" && cargo build --release && [ -f "${TAURI_BIN}" ] && touch "${TAURI_BIN}") || true
   fi
 
   start_daemon
