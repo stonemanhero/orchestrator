@@ -23,11 +23,24 @@ fn format_running_summary(proj: &ProjectInfo) -> String {
     parts.join(", ")
 }
 
+fn make_status_dot(running: bool) -> gtk::Box {
+    let dot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    dot.set_size_request(9, 9);
+    dot.set_halign(gtk::Align::Center);
+    dot.set_valign(gtk::Align::Center);
+    dot.style_context().add_class("status-dot");
+    if running {
+        dot.style_context().add_class("status-dot-running");
+    }
+    dot
+}
+
 fn make_action_button(
     icon_name: &str,
     label: &str,
     pending: bool,
     style_class: Option<&str>,
+    size_group: &gtk::SizeGroup,
 ) -> gtk::Button {
     let btn = gtk::Button::new();
     btn.style_context().add_class("row-action-btn");
@@ -37,6 +50,7 @@ fn make_action_button(
 
     let inner = gtk::Box::new(gtk::Orientation::Horizontal, 5);
     inner.set_halign(gtk::Align::Center);
+    inner.set_valign(gtk::Align::Center);
     if pending {
         let spin = gtk::Spinner::new();
         spin.start();
@@ -48,6 +62,7 @@ fn make_action_button(
     let lbl = gtk::Label::new(Some(label));
     inner.pack_start(&lbl, false, false, 0);
     btn.add(&inner);
+    size_group.add_widget(&btn);
     btn
 }
 
@@ -55,24 +70,33 @@ pub fn build_project_list_widget(ctrl: &Rc<AppController>) -> gtk::Box {
     let wrapper = gtk::Box::new(gtk::Orientation::Vertical, 0);
     wrapper.set_vexpand(true);
 
-    // Solid, opaque Table Column Header (Project | Details | Actions)
-    let header = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    // Pixel-exact column alignment via GTK SizeGroups
+    let col1_group = gtk::SizeGroup::new(gtk::SizeGroupMode::Horizontal);
+    let col3_group = gtk::SizeGroup::new(gtk::SizeGroupMode::Horizontal);
+    let btn_group = gtk::SizeGroup::new(gtk::SizeGroupMode::Both);
+
+    // Solid, opaque Table Column Header (PROJECT | DETAILS | ACTIONS)
+    let header = gtk::Box::new(gtk::Orientation::Horizontal, 16);
     header.style_context().add_class("table-header");
 
     let h_proj = gtk::Label::new(Some("PROJECT"));
     h_proj.set_halign(gtk::Align::Start);
-    h_proj.set_width_request(280);
+    h_proj.set_xalign(0.0);
+    h_proj.set_width_request(290);
     h_proj.style_context().add_class("section-title");
+    col1_group.add_widget(&h_proj);
 
     let h_det = gtk::Label::new(Some("DETAILS"));
     h_det.set_halign(gtk::Align::Start);
+    h_det.set_xalign(0.0);
     h_det.set_hexpand(true);
     h_det.style_context().add_class("section-title");
 
     let h_act = gtk::Label::new(Some("ACTIONS"));
-    h_act.set_halign(gtk::Align::End);
-    h_act.set_width_request(490);
+    h_act.set_halign(gtk::Align::Start);
+    h_act.set_xalign(0.0);
     h_act.style_context().add_class("section-title");
+    col3_group.add_widget(&h_act);
 
     header.pack_start(&h_proj, false, false, 0);
     header.pack_start(&h_det, true, true, 0);
@@ -95,8 +119,8 @@ pub fn build_project_list_widget(ctrl: &Rc<AppController>) -> gtk::Box {
         let empty = gtk::Box::new(gtk::Orientation::Vertical, 12);
         empty.set_valign(gtk::Align::Center);
         empty.set_halign(gtk::Align::Center);
-        empty.set_margin_top(48);
-        empty.set_margin_bottom(48);
+        empty.set_margin_top(64);
+        empty.set_margin_bottom(64);
 
         let text = if !search_q.trim().is_empty() {
             format!("No projects match \"{}\"", search_q.trim())
@@ -114,6 +138,7 @@ pub fn build_project_list_widget(ctrl: &Rc<AppController>) -> gtk::Box {
         if search_q.trim().is_empty() && filter_mode == FilterMode::Favorites {
             let show_all = gtk::Button::with_label("Show All Projects");
             show_all.style_context().add_class("suggested-action");
+            show_all.style_context().add_class("manage-action-btn");
             let c = ctrl.clone();
             show_all.connect_clicked(move |_| c.set_filter_mode(FilterMode::All));
             empty.pack_start(&show_all, false, false, 0);
@@ -124,7 +149,7 @@ pub fn build_project_list_widget(ctrl: &Rc<AppController>) -> gtk::Box {
         let profiles = ctrl.chrome_profiles();
 
         for proj in filtered {
-            let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+            let row = gtk::Box::new(gtk::Orientation::Horizontal, 16);
             row.style_context().add_class("project-row");
             if proj.is_running {
                 row.style_context().add_class("project-row-running");
@@ -148,12 +173,17 @@ pub fn build_project_list_widget(ctrl: &Rc<AppController>) -> gtk::Box {
             let running_summary = format_running_summary(&proj);
 
             // COL 1: Favorite + Status Dot + Project Name + Status Pill
-            let col1 = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-            col1.set_width_request(280);
+            let col1 = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+            col1.set_width_request(290);
+            col1.set_hexpand(false);
+            col1.set_halign(gtk::Align::Fill);
             col1.set_valign(gtk::Align::Center);
+            col1_group.add_widget(&col1);
 
             let fav_btn = gtk::Button::new();
             fav_btn.set_relief(gtk::ReliefStyle::None);
+            fav_btn.set_valign(gtk::Align::Center);
+            fav_btn.style_context().add_class("flat-icon-btn");
             let is_favorite = proj.config.favorite.unwrap_or(false);
             if is_fav {
                 let sp = gtk::Spinner::new();
@@ -179,30 +209,33 @@ pub fn build_project_list_widget(ctrl: &Rc<AppController>) -> gtk::Box {
             }
             col1.pack_start(&fav_btn, false, false, 0);
 
-            let dot = gtk::DrawingArea::new();
-            dot.set_size_request(9, 9);
-            dot.set_valign(gtk::Align::Center);
-            dot.style_context().add_class("status-dot");
-            if proj.is_running {
-                dot.style_context().add_class("status-dot-running");
-            }
+            let dot = make_status_dot(proj.is_running);
             col1.pack_start(&dot, false, false, 0);
 
-            let name_col = gtk::Box::new(gtk::Orientation::Vertical, 2);
-            name_col.set_hexpand(true);
+            let name_col = gtk::Box::new(gtk::Orientation::Vertical, 3);
+            name_col.set_hexpand(false);
+            name_col.set_halign(gtk::Align::Start);
+            name_col.set_valign(gtk::Align::Center);
 
-            let title_line = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-            let name_btn = gtk::Button::with_label(&proj.name);
+            let title_line = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+            title_line.set_halign(gtk::Align::Start);
+            title_line.set_valign(gtk::Align::Center);
+
+            let name_btn = gtk::Button::new();
             name_btn.set_relief(gtk::ReliefStyle::None);
+            name_btn.set_halign(gtk::Align::Start);
+            name_btn.set_valign(gtk::Align::Center);
+            name_btn.style_context().add_class("flat-link-btn");
             name_btn.set_tooltip_text(Some(&format!("On Activate: {switch_summary}")));
-            if let Some(child) = name_btn.child().and_then(|w| w.downcast::<gtk::Label>().ok()) {
-                child.set_markup(&format!(
-                    "<b>{}</b>",
-                    gtk::glib::markup_escape_text(&proj.name)
-                ));
-                child.set_ellipsize(gtk::pango::EllipsizeMode::End);
-                child.set_max_width_chars(22);
-            }
+            let name_lbl = gtk::Label::new(None);
+            name_lbl.set_markup(&format!(
+                "<b>{}</b>",
+                gtk::glib::markup_escape_text(&proj.name)
+            ));
+            name_lbl.set_xalign(0.0);
+            name_lbl.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            name_lbl.set_max_width_chars(20);
+            name_btn.add(&name_lbl);
             {
                 let c = ctrl.clone();
                 let pname = proj.name.clone();
@@ -227,17 +260,19 @@ pub fn build_project_list_widget(ctrl: &Rc<AppController>) -> gtk::Box {
             if proj.is_running && !running_summary.is_empty() {
                 let run_lbl = gtk::Label::new(Some(&format!("Running: {running_summary}")));
                 run_lbl.set_halign(gtk::Align::Start);
+                run_lbl.set_xalign(0.0);
                 run_lbl.set_ellipsize(gtk::pango::EllipsizeMode::End);
-                run_lbl.style_context().add_class("dim-label");
+                run_lbl.style_context().add_class("subtitle-small");
                 name_col.pack_start(&run_lbl, false, false, 0);
             }
 
-            col1.pack_start(&name_col, true, true, 0);
-            row.pack_start(&col1, false, false, 0);
+            col1.pack_start(&name_col, false, false, 0);
+            row.pack_start(&col1, false, true, 0);
 
             // COL 2: Details (Primary URL, IDE/Browser profile, Git Remote)
-            let col2 = gtk::Box::new(gtk::Orientation::Vertical, 2);
+            let col2 = gtk::Box::new(gtk::Orientation::Vertical, 3);
             col2.set_hexpand(true);
+            col2.set_halign(gtk::Align::Fill);
             col2.set_valign(gtk::Align::Center);
 
             let primary_url = if has_web {
@@ -253,6 +288,7 @@ pub fn build_project_list_widget(ctrl: &Rc<AppController>) -> gtk::Box {
 
             let url_lbl = gtk::Label::new(None);
             url_lbl.set_halign(gtk::Align::Start);
+            url_lbl.set_xalign(0.0);
             url_lbl.set_ellipsize(gtk::pango::EllipsizeMode::End);
             if let Some(u) = &primary_url {
                 let display = if u.starts_with("file://") {
@@ -264,6 +300,7 @@ pub fn build_project_list_widget(ctrl: &Rc<AppController>) -> gtk::Box {
                 url_lbl.set_text(&display);
                 url_lbl.set_tooltip_text(Some(u));
                 url_lbl.style_context().add_class("mono");
+                url_lbl.style_context().add_class("url-text");
             } else {
                 let txt = if proj.config.browser.as_deref() == Some("none") || proj.is_self_app {
                     "Desktop / App Project"
@@ -271,7 +308,7 @@ pub fn build_project_list_widget(ctrl: &Rc<AppController>) -> gtk::Box {
                     "No URL configured"
                 };
                 url_lbl.set_text(txt);
-                url_lbl.style_context().add_class("dim-label");
+                url_lbl.style_context().add_class("subtitle-small");
             }
             col2.pack_start(&url_lbl, false, false, 0);
 
@@ -295,26 +332,29 @@ pub fn build_project_list_widget(ctrl: &Rc<AppController>) -> gtk::Box {
             };
             let meta_lbl = gtk::Label::new(Some(&meta_line));
             meta_lbl.set_halign(gtk::Align::Start);
+            meta_lbl.set_xalign(0.0);
             meta_lbl.set_ellipsize(gtk::pango::EllipsizeMode::End);
-            meta_lbl.style_context().add_class("dim-label");
+            meta_lbl.style_context().add_class("subtitle-small");
             col2.pack_start(&meta_lbl, false, false, 0);
 
             if let Some(remote) = &proj.git_remote {
                 let git_lbl = gtk::Label::new(Some(&format!("⎇ {remote}")));
                 git_lbl.set_halign(gtk::Align::Start);
+                git_lbl.set_xalign(0.0);
                 git_lbl.set_ellipsize(gtk::pango::EllipsizeMode::End);
                 git_lbl.set_tooltip_text(Some(remote));
                 git_lbl.style_context().add_class("mono");
-                git_lbl.style_context().add_class("dim-label");
+                git_lbl.style_context().add_class("subtitle-small");
                 col2.pack_start(&git_lbl, false, false, 0);
             }
 
             row.pack_start(&col2, true, true, 0);
 
-            // COL 3: 5 Uniform-Size Action Buttons (Activate/Stop, IDE, Browser, Notes, Manage)
+            // COL 3: 5 Pixel-Uniform Action Buttons (Activate/Stop, IDE, Browser, Notes, Manage)
             let col3 = gtk::Box::new(gtk::Orientation::Horizontal, 6);
             col3.set_valign(gtk::Align::Center);
             col3.set_halign(gtk::Align::End);
+            col3_group.add_widget(&col3);
 
             let lifecycle_btn = if proj.is_running {
                 let b = make_action_button(
@@ -322,6 +362,7 @@ pub fn build_project_list_widget(ctrl: &Rc<AppController>) -> gtk::Box {
                     "Stop",
                     is_stopping,
                     Some("destructive-action"),
+                    &btn_group,
                 );
                 b.set_sensitive(!any_busy && !is_stopping);
                 b.set_tooltip_text(Some("Stop running containers / servers for this project"));
@@ -340,6 +381,7 @@ pub fn build_project_list_widget(ctrl: &Rc<AppController>) -> gtk::Box {
                     "Activate",
                     is_activating,
                     style,
+                    &btn_group,
                 );
                 b.set_sensitive(can_activate && !any_busy && !is_activating);
                 b.set_tooltip_text(Some(&switch_summary));
@@ -350,8 +392,14 @@ pub fn build_project_list_widget(ctrl: &Rc<AppController>) -> gtk::Box {
             };
             col3.pack_start(&lifecycle_btn, false, false, 0);
 
-            // IDE button — always clickable!
-            let ide_btn = make_action_button("accessories-text-editor-symbolic", "IDE", is_ide, None);
+            // IDE button — always clickable
+            let ide_btn = make_action_button(
+                "accessories-text-editor-symbolic",
+                "IDE",
+                is_ide,
+                None,
+                &btn_group,
+            );
             ide_btn.set_sensitive(!is_ide);
             ide_btn.set_tooltip_text(Some(&format!("Open in {}", ide_info.short_label)));
             {
@@ -362,7 +410,13 @@ pub fn build_project_list_widget(ctrl: &Rc<AppController>) -> gtk::Box {
             col3.pack_start(&ide_btn, false, false, 0);
 
             // Browser button
-            let browser_btn = make_action_button("web-browser-symbolic", "Browser", is_browser, None);
+            let browser_btn = make_action_button(
+                "web-browser-symbolic",
+                "Browser",
+                is_browser,
+                None,
+                &btn_group,
+            );
             browser_btn.set_sensitive(has_web && !is_browser);
             browser_btn.set_tooltip_text(Some(&if has_web {
                 format!("Open in {}", browser_info.short_label)
@@ -384,7 +438,13 @@ pub fn build_project_list_widget(ctrl: &Rc<AppController>) -> gtk::Box {
                 .map(|s| !s.trim().is_empty())
                 .unwrap_or(false);
             let notes_label = if has_notes { "Notes •" } else { "Notes" };
-            let notes_btn = make_action_button("document-edit-symbolic", notes_label, is_notes, None);
+            let notes_btn = make_action_button(
+                "document-edit-symbolic",
+                notes_label,
+                is_notes,
+                None,
+                &btn_group,
+            );
             notes_btn.set_sensitive(!is_notes);
             if let Some(n) = proj.config.notes.as_deref().filter(|s| !s.trim().is_empty()) {
                 notes_btn.set_tooltip_text(Some(&format!("Notes: {n}")));
@@ -399,7 +459,13 @@ pub fn build_project_list_widget(ctrl: &Rc<AppController>) -> gtk::Box {
             col3.pack_start(&notes_btn, false, false, 0);
 
             // Manage button
-            let manage_btn = make_action_button("emblem-system-symbolic", "Manage", false, None);
+            let manage_btn = make_action_button(
+                "emblem-system-symbolic",
+                "Manage",
+                false,
+                None,
+                &btn_group,
+            );
             manage_btn.set_tooltip_text(Some(
                 "Configure startup, server, IDE, Browser, Docker, and SSH settings",
             ));

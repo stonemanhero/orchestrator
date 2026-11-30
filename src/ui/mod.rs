@@ -272,17 +272,22 @@ impl AppController {
 
         // Active banner: "Active: <project_name>" + "Stop All"
         let active_box = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        active_box.set_valign(gtk::Align::Center);
         active_box.style_context().add_class("active-banner");
-        let active_dot = gtk::DrawingArea::new();
+        let active_dot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         active_dot.set_size_request(8, 8);
+        active_dot.set_halign(gtk::Align::Center);
         active_dot.set_valign(gtk::Align::Center);
         active_dot.style_context().add_class("status-dot");
         active_dot.style_context().add_class("status-dot-running");
         let active_lbl = gtk::Label::new(Some("Active:"));
+        active_lbl.set_valign(gtk::Align::Center);
         active_lbl.set_ellipsize(gtk::pango::EllipsizeMode::End);
         active_lbl.set_max_width_chars(28);
         let stop_all_btn = gtk::Button::with_label("Stop All");
+        stop_all_btn.set_valign(gtk::Align::Center);
         stop_all_btn.style_context().add_class("destructive-action");
+        stop_all_btn.style_context().add_class("compact-btn");
         {
             let c = self.clone();
             stop_all_btn.connect_clicked(move |_| c.request_stop_all());
@@ -300,15 +305,13 @@ impl AppController {
         let root_vbox = gtk::Box::new(gtk::Orientation::Vertical, 0);
 
         // Search + Filter Toolbar (visible on project list view)
-        let toolbar_box = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-        toolbar_box.set_margin_top(10);
-        toolbar_box.set_margin_bottom(10);
-        toolbar_box.set_margin_start(16);
-        toolbar_box.set_margin_end(16);
+        let toolbar_box = gtk::Box::new(gtk::Orientation::Horizontal, 14);
+        toolbar_box.style_context().add_class("toolbar-bar");
 
         let search_entry = gtk::SearchEntry::new();
         search_entry.set_placeholder_text(Some("Search projects by name, URL, or git remote..."));
         search_entry.set_hexpand(true);
+        search_entry.set_valign(gtk::Align::Center);
         {
             let c = self.clone();
             search_entry.connect_search_changed(move |se| {
@@ -319,6 +322,7 @@ impl AppController {
         toolbar_box.pack_start(&search_entry, true, true, 0);
 
         let filter_group = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        filter_group.set_valign(gtk::Align::Center);
         filter_group.style_context().add_class("linked");
 
         let filter_fav_btn = gtk::Button::with_label("Favorites");
@@ -341,8 +345,9 @@ impl AppController {
 
         // Status Toast Banner (auto-hidden when empty)
         let status_bar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        status_bar.set_margin_start(16);
-        status_bar.set_margin_end(16);
+        status_bar.set_margin_top(6);
+        status_bar.set_margin_start(20);
+        status_bar.set_margin_end(20);
         status_bar.set_margin_bottom(6);
         let status_lbl = gtk::Label::new(None);
         status_lbl.set_halign(gtk::Align::Start);
@@ -364,20 +369,20 @@ impl AppController {
         log_drawer.set_size_request(-1, 220);
 
         let log_hdr = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        log_hdr.set_margin_top(6);
-        log_hdr.set_margin_bottom(6);
-        log_hdr.set_margin_start(14);
-        log_hdr.set_margin_end(14);
+        log_hdr.style_context().add_class("log-drawer-header");
 
         let log_title = gtk::Label::new(Some("LOG"));
+        log_title.set_valign(gtk::Align::Center);
         log_title.style_context().add_class("section-title");
         log_hdr.pack_start(&log_title, false, false, 0);
 
         let log_procs_box = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         log_procs_box.set_hexpand(true);
+        log_procs_box.set_valign(gtk::Align::Center);
         log_hdr.pack_start(&log_procs_box, true, true, 6);
 
         let clear_btn = gtk::Button::with_label("Clear");
+        clear_btn.style_context().add_class("compact-btn");
         {
             let c = self.clone();
             clear_btn.connect_clicked(move |_| {
@@ -386,6 +391,7 @@ impl AppController {
             });
         }
         let hide_btn = gtk::Button::with_label("Hide");
+        hide_btn.style_context().add_class("compact-btn");
         {
             let c = self.clone();
             hide_btn.connect_clicked(move |_| c.set_show_logs(false));
