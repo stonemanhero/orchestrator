@@ -5,6 +5,7 @@ export const DEFAULT_PROJECTS_ROOT = path.join(os.homedir(), "Projects");
 export const CONFIG_DIR = path.join(os.homedir(), ".config", "orchestrator");
 export const CONFIG_PATH = path.join(CONFIG_DIR, "projects.json");
 export const SETTINGS_PATH = path.join(CONFIG_DIR, "settings.json");
+export const AI_CACHE_PATH = path.join(CONFIG_DIR, "ai-cache.json");
 export const CHROME_LOCAL_STATE = path.join(
   os.homedir(),
   ".config",
@@ -84,6 +85,11 @@ export interface DefaultStartupSettings {
   openBrowserOnSwitch: boolean;
 }
 
+export interface AiSettings {
+  geminiApiKey?: string;
+  geminiModel?: string;
+}
+
 export interface AppSettings {
   projectsRoot: string;
   ide?: IdeChoice;
@@ -93,6 +99,7 @@ export interface AppSettings {
   terminal?: TerminalChoice;
   terminalCustomCommand?: string;
   defaultStartup?: DefaultStartupSettings;
+  ai?: AiSettings;
   theme?: Partial<ThemeColors>;
   savedThemes?: SavedTheme[];
 }
@@ -106,6 +113,38 @@ export interface CustomCommand {
   workingDir?: string;
   command: string;
   autoRunOnSwitch?: boolean;
+}
+
+export interface ProjectAiRecommendedCommand {
+  label: string;
+  target: "container" | "host";
+  service?: string;
+  workingDir: string;
+  command: string;
+  autoRunOnSwitch: boolean;
+  reason?: string;
+}
+
+export interface ProjectAiAnalysis {
+  analyzedAt: number;
+  model: string;
+  projectType: string;
+  summary: string;
+  techStack: string[];
+  usageSteps: string[];
+  openRecommendations: string[];
+  closeRecommendations: string[];
+  recommendedConfig: {
+    needsBrowser: boolean;
+    browser?: BrowserChoice | "default";
+    ide?: IdeChoice | "default";
+    urls?: string[];
+    startDockerOnSwitch?: boolean;
+    stopOthersOnSwitch?: boolean;
+    openPhpStormOnSwitch?: boolean;
+    openChromeOnSwitch?: boolean;
+    commands?: ProjectAiRecommendedCommand[];
+  };
 }
 
 export interface SshSessionConfig {
@@ -164,6 +203,7 @@ export interface ProjectInfo {
   isRunning: boolean;
   isPhpStormOpen: boolean;
   config: ProjectConfig;
+  aiAnalysis: ProjectAiAnalysis | null;
 }
 
 export interface ChromeProfile {

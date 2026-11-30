@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { getProjectsRoot, loadSavedConfigs, loadSettings } from "./config.ts";
+import { getProjectsRoot, loadAiCache, loadSavedConfigs, loadSettings } from "./config.ts";
 import { getRunningContainers } from "./docker.ts";
 import { getOpenPhpStormProjectPaths, invalidateIdeLogCache } from "./ide-browser.ts";
 import type {
@@ -325,6 +325,7 @@ export async function scanProjects(forceRefresh = false): Promise<ProjectInfo[]>
   }
 
   const savedConfigs = loadSavedConfigs();
+  const aiCache = loadAiCache();
   const runningContainers = await getRunningContainers();
   const openPhpStormPaths = getOpenPhpStormProjectPaths(projectsRoot);
 
@@ -429,6 +430,7 @@ export async function scanProjects(forceRefresh = false): Promise<ProjectInfo[]>
       isRunning: projectContainers.length > 0,
       isPhpStormOpen: openPhpStormPaths.has(path.resolve(projectPath)),
       config,
+      aiAnalysis: aiCache[entry.name] || null,
     });
   }
 

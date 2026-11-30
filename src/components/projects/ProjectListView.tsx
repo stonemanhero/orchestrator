@@ -146,15 +146,27 @@ export function ProjectListView({
                         >
                           <Info className="w-3.5 h-3.5" />
                         </span>
-                        <div className="hidden group-hover/info:block absolute left-0 top-full mt-1.5 z-30 w-max max-w-xs sm:max-w-sm px-3 py-2 rounded-md bg-th-bg-panel border border-th-border shadow-xl text-[11px] text-th-text-main pointer-events-none">
-                          <div className="font-semibold text-th-highlight mb-0.5">
-                            On Activate
+                        <div className="hidden group-hover/info:block absolute left-0 top-full mt-1.5 z-30 w-max max-w-xs sm:max-w-sm px-3 py-2 rounded-md bg-th-bg-panel border border-th-border shadow-xl text-[11px] text-th-text-main pointer-events-none space-y-1.5">
+                          <div>
+                            <div className="font-semibold text-th-highlight mb-0.5">
+                              On Activate
+                            </div>
+                            <div className="text-th-text-muted whitespace-normal leading-relaxed">
+                              {switchSummary}
+                            </div>
                           </div>
-                          <div className="text-th-text-muted whitespace-normal leading-relaxed">
-                            {switchSummary}
-                          </div>
+                          {proj.aiAnalysis && (
+                            <div className="pt-1.5 border-t border-th-border space-y-1">
+                              <div className="font-semibold text-th-highlight">
+                                AI: {proj.aiAnalysis.projectType}
+                              </div>
+                              <div className="text-th-text-muted whitespace-normal leading-relaxed">
+                                {proj.aiAnalysis.summary}
+                              </div>
+                            </div>
+                          )}
                           {proj.isRunning && (
-                            <div className="mt-1 pt-1 border-t border-th-border text-th-highlight">
+                            <div className="pt-1 border-t border-th-border text-th-highlight">
                               Running:{" "}
                               {proj.runningContainers
                                 .map((c) => c.composeService || c.name)
@@ -170,6 +182,11 @@ export function ProjectListView({
                         </span>
                       )}
                     </div>
+                    {proj.aiAnalysis && !proj.isRunning && (
+                      <div className="text-[11px] text-th-text-muted truncate mt-0.5">
+                        {proj.aiAnalysis.projectType}
+                      </div>
+                    )}
                     {proj.isRunning && (
                       <div className="text-[11px] text-th-text-muted truncate mt-0.5">
                         Running:{" "}

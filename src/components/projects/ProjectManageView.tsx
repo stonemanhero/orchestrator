@@ -30,11 +30,13 @@ import type {
   CustomCommand,
   IdeChoice,
   IdeOptionInfo,
+  ProjectAiAnalysis,
   ProjectConfig,
   ProjectInfo,
   SshSessionConfig,
 } from "../../types";
 import { CustomSelect } from "../ui/CustomSelect";
+import { ProjectAiCard } from "./ProjectAiCard";
 
 export function ProjectManageView({
   selectedProject,
@@ -47,6 +49,10 @@ export function ProjectManageView({
   selectedHasWeb,
   selectedCanActivate,
   chromeProfiles,
+  hasGeminiApiKey,
+  analyzingProject,
+  aiError,
+  aiAppliedProject,
   getSwitchSummary,
   onUpdateProjectConfig,
   onSwitchProject,
@@ -60,6 +66,10 @@ export function ProjectManageView({
   sshTestStatus,
   setSshTestStatus,
   onRunCommand,
+  onAnalyzeProject,
+  onClearAiAnalysis,
+  onApplyAiRecommendations,
+  onOpenAiSettings,
 }: {
   selectedProject: ProjectInfo;
   busyProject: string | null;
@@ -71,6 +81,10 @@ export function ProjectManageView({
   selectedHasWeb: boolean;
   selectedCanActivate: boolean;
   chromeProfiles: ChromeProfile[];
+  hasGeminiApiKey: boolean;
+  analyzingProject: string | null;
+  aiError: string | null;
+  aiAppliedProject: string | null;
   getSwitchSummary: (proj: ProjectInfo) => string;
   onUpdateProjectConfig: (name: string, patch: Partial<ProjectConfig>) => void;
   onSwitchProject: (name: string) => void;
@@ -95,6 +109,10 @@ export function ProjectManageView({
     >
   >;
   onRunCommand: (projectName: string, command: CustomCommand) => void;
+  onAnalyzeProject: (projectName: string) => void;
+  onClearAiAnalysis: (projectName: string) => void;
+  onApplyAiRecommendations: (project: ProjectInfo, analysis: ProjectAiAnalysis) => void;
+  onOpenAiSettings: () => void;
 }) {
   const [newUrlInput, setNewUrlInput] = useState("");
   const [newCmdLabel, setNewCmdLabel] = useState("");
@@ -378,6 +396,22 @@ export function ProjectManageView({
             </div>
           </div>
         </div>
+
+        {/* AI Project Guide, Usage & 1-Click Recommendations */}
+        <ProjectAiCard
+          project={selectedProject}
+          hasApiKey={hasGeminiApiKey}
+          analyzing={analyzingProject === selectedProject.name}
+          error={aiError}
+          appliedBanner={aiAppliedProject === selectedProject.name}
+          isAnyBusy={isAnyBusy}
+          onAnalyze={() => onAnalyzeProject(selectedProject.name)}
+          onClearAnalysis={() => onClearAiAnalysis(selectedProject.name)}
+          onApplyRecommendations={(analysis) =>
+            onApplyAiRecommendations(selectedProject, analysis)
+          }
+          onOpenAiSettings={onOpenAiSettings}
+        />
 
         {/* Responsive Two-Column Layout for Startup Steps + IDE & Browser Profile */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">

@@ -1,7 +1,13 @@
 import { execFile } from "node:child_process";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { promisify } from "node:util";
-import { loadSettings, saveProjectConfig, saveSettings } from "./config.ts";
+import { analyzeProjectWithGemini, testGeminiApiKey } from "./ai.ts";
+import {
+  clearProjectAiAnalysis,
+  loadSettings,
+  saveProjectConfig,
+  saveSettings,
+} from "./config.ts";
 import {
   startProjectDocker,
   stopOtherDockerProjects,
@@ -79,6 +85,29 @@ export async function handleApiRequest(
       const projects = await scanProjects(Boolean(body.projectsRoot));
       const chromeProfiles = getChromeProfiles();
       sendJson(res, 200, { ok: true, settings, projects, chromeProfiles });
+      return true;
+    }
+
+    if (req.method === "POST" && url.startsWith("/api/ai/test")) {
+      const body = await readJsonBody(req);
+      const result = await testGeminiApiKey(body.apiKey, body.model);
+      sendJson(res, 200, result);
+      return true;
+    }
+
+    if (req.method === "POST" && url.startsWith("/api/ai/analyze")) {
+      const body = await readJsonBody(req);
+      const { analysis, projects } = await analyzeProjectWithGemini(body.projectName);
+      sendJson(res, 200, { ok: true, analysis, projects });
+      return true;
+    }
+
+    if (req.method === "POST" && url.startsWith("/api/ai/clear")) {
+      const body = await readJsonBody(req);
+      clearProjectAiAnalysis(body.projectName);
+      invalidateProjectStaticCache();
+      const projects = await scanProjects(false);
+      sendJson(res, 200, { ok: true, projects });
       return true;
     }
 

@@ -72,6 +72,43 @@ export interface DefaultStartupSettings {
   openBrowserOnSwitch: boolean;
 }
 
+export interface AiSettings {
+  geminiApiKey?: string;
+  geminiModel?: string;
+}
+
+export interface ProjectAiRecommendedCommand {
+  label: string;
+  target: "container" | "host";
+  service?: string;
+  workingDir: string;
+  command: string;
+  autoRunOnSwitch: boolean;
+  reason?: string;
+}
+
+export interface ProjectAiAnalysis {
+  analyzedAt: number;
+  model: string;
+  projectType: string;
+  summary: string;
+  techStack: string[];
+  usageSteps: string[];
+  openRecommendations: string[];
+  closeRecommendations: string[];
+  recommendedConfig: {
+    needsBrowser: boolean;
+    browser?: BrowserChoice | "default";
+    ide?: IdeChoice | "default";
+    urls?: string[];
+    startDockerOnSwitch?: boolean;
+    stopOthersOnSwitch?: boolean;
+    openPhpStormOnSwitch?: boolean;
+    openChromeOnSwitch?: boolean;
+    commands?: ProjectAiRecommendedCommand[];
+  };
+}
+
 export interface ProjectConfig {
   favorite?: boolean;
   notes?: string;
@@ -119,6 +156,7 @@ export interface ProjectInfo {
   isRunning: boolean;
   isPhpStormOpen: boolean;
   config: ProjectConfig;
+  aiAnalysis?: ProjectAiAnalysis | null;
 }
 
 export interface ChromeProfile {

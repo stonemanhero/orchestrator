@@ -15,6 +15,7 @@ import { API_BASE, BROWSER_OPTIONS, IDE_OPTIONS } from "./constants/options";
 import { applyThemeToDocument, DEFAULT_THEME } from "./constants/themes";
 import type {
   ActiveProcessInfo,
+  AiSettings,
   BrowserChoice,
   BrowserOptionInfo,
   ChromeProfile,
@@ -24,6 +25,7 @@ import type {
   IdeChoice,
   IdeOptionInfo,
   LogEntry,
+  ProjectAiAnalysis,
   ProjectConfig,
   ProjectInfo,
   SavedTheme,
@@ -71,6 +73,13 @@ export default function App() {
     openIdeOnSwitch: true,
     openBrowserOnSwitch: true,
   });
+  const [aiSettings, setAiSettings] = useState<AiSettings>({
+    geminiApiKey: "",
+    geminiModel: "gemini-2.5-flash",
+  });
+  const [analyzingProject, setAnalyzingProject] = useState<string | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [aiAppliedProject, setAiAppliedProject] = useState<string | null>(null);
 
   // About modal & Logs drawer state
   const [showAboutModal, setShowAboutModal] = useState(false);
@@ -163,6 +172,7 @@ export default function App() {
     terminal?: TerminalChoice;
     terminalCustomCommand?: string;
     defaultStartup?: DefaultStartupSettings;
+    ai?: AiSettings;
   }) => {
     if (patch.ide !== undefined) setIdeChoice(patch.ide);
     if (patch.ideCustomCommand !== undefined) {
@@ -178,6 +188,9 @@ export default function App() {
     }
     if (patch.defaultStartup !== undefined) {
       setDefaultStartup((prev) => ({ ...prev, ...patch.defaultStartup }));
+    }
+    if (patch.ai !== undefined) {
+      setAiSettings((prev) => ({ ...prev, ...patch.ai }));
     }
     try {
       const res = await fetch(`${API_BASE}/api/settings`, {
@@ -261,6 +274,13 @@ export default function App() {
       }
       if (data.settings?.defaultStartup) {
         setDefaultStartup((prev) => ({ ...prev, ...data.settings.defaultStartup }));
+      }
+      if (data.settings?.ai) {
+        setAiSettings((prev) => ({
+          ...prev,
+          geminiApiKey: data.settings.ai.geminiApiKey ?? prev.geminiApiKey,
+          geminiModel: data.settings.ai.geminiModel || "gemini-2.5-flash",
+        }));
       }
       if (Array.isArray(data.settings?.savedThemes)) {
         setSavedThemes(data.settings.savedThemes);
@@ -667,8 +687,108 @@ export default function App() {
     setNotesModalProject(null);
   };
 
+  const handleAnalyzeProject = async (projectName: string) => {
+    setAnalyzingProject(projectName);
+    setAiError(null);
+    setAiAppliedProject(null);
+    try {
+      const res = await fetch(`${API_BASE}/api/ai/analyze`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ projectName }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        setAiError(data.error || "Failed to analyze project with Gemini.");
+        return;
+      }
+      if (data.projects) setProjects(data.projects);
+    } catch (e: any) {
+      setAiError(e?.message || "Failed to reach server for AI analysis.");
+    } finally {
+      setAnalyzingProject(null);
+    }
+  };
+
+  const handleClearAiAnalysis = async (projectName: string) => {
+    setAiError(null);
+    setAiAppliedProject(null);
+    try {
+      const res = await fetch(`${API_BASE}/api/ai/clear`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ projectName }),
+      });
+      const data = await res.json();
+      if (data.projects) setProjects(data.projects);
+    } catch (e) {
+      console.error("Failed to clear AI analysis:", e);
+    }
+  };
+
+  const handleApplyAiRecommendations = async (
+    project: ProjectInfo,
+    analysis: ProjectAiAnalysis
+  ) => {
+    const rec = analysis.recommendedConfig;
+    const existingCommands = project.config.commands || [];
+    const mergedCommands: CustomCommand[] = [...existingCommands];
+
+    for (const recCmd of rec.commands || []) {
+      const matchIdx = mergedCommands.findIndex(
+        (c) =>
+          c.command.trim() === recCmd.command.trim() &&
+          (c.workingDir || ".") === (recCmd.workingDir || ".")
+      );
+      if (matchIdx >= 0) {
+        mergedCommands[matchIdx] = {
+          ...mergedCommands[matchIdx],
+          autoRunOnSwitch: recCmd.autoRunOnSwitch,
+        };
+      } else {
+        mergedCommands.push({
+          id: `ai-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          label: recCmd.label,
+          target: recCmd.target,
+          service: recCmd.service,
+          workingDir: recCmd.workingDir || ".",
+          command: recCmd.command,
+          autoRunOnSwitch: recCmd.autoRunOnSwitch,
+        });
+      }
+    }
+
+    const patch: Partial<ProjectConfig> = {
+      ide: rec.ide || project.config.ide,
+      browser: rec.needsBrowser ? rec.browser || "default" : "none",
+      urls: rec.needsBrowser
+        ? rec.urls && rec.urls.length > 0
+          ? rec.urls
+          : project.config.urls
+        : [],
+      startDockerOnSwitch: project.hasDockerCompose
+        ? Boolean(rec.startDockerOnSwitch)
+        : false,
+      stopOthersOnSwitch: project.hasDockerCompose
+        ? Boolean(rec.stopOthersOnSwitch)
+        : false,
+      openPhpStormOnSwitch: Boolean(rec.openPhpStormOnSwitch ?? true),
+      openChromeOnSwitch: rec.needsBrowser
+        ? Boolean(rec.openChromeOnSwitch ?? true)
+        : false,
+      commands: mergedCommands,
+    };
+
+    await updateProjectConfig(project.name, patch);
+    setAiAppliedProject(project.name);
+    setTimeout(() => {
+      setAiAppliedProject((prev) => (prev === project.name ? null : prev));
+    }, 3000);
+  };
+
   const activeProcessCount = processes.filter((p) => p.running).length;
   const isAnyBusy = Boolean(busyProject) || stoppingAll;
+  const hasGeminiApiKey = Boolean(aiSettings.geminiApiKey?.trim());
 
   return (
     <div className="h-screen w-screen flex flex-col bg-th-bg-app text-th-text-main select-none overflow-hidden relative">
@@ -696,6 +816,8 @@ export default function App() {
           terminalCustomCommand={terminalCustomCommand}
           setTerminalCustomCommand={setTerminalCustomCommand}
           defaultStartup={defaultStartup}
+          aiSettings={aiSettings}
+          setAiSettings={setAiSettings}
           onSaveGlobalSettings={handleSaveGlobalSettings}
           projectsRoot={projectsRoot}
           rootInput={rootInput}
@@ -753,7 +875,10 @@ export default function App() {
       {/* TOP BAR: Active Environment Banner + Search + Filters */}
       <HeaderBar
         selectedProject={selectedProject}
-        onClearSelection={() => setSelectedName(null)}
+        onClearSelection={() => {
+          setSelectedName(null);
+          setAiError(null);
+        }}
         isAnyBusy={isAnyBusy}
         editingRoot={editingRoot}
         setEditingRoot={setEditingRoot}
@@ -792,7 +917,10 @@ export default function App() {
             projectHasWeb={projectHasWeb}
             projectCanActivate={projectCanActivate}
             getSwitchSummary={getSwitchSummary}
-            onSelectProject={setSelectedName}
+            onSelectProject={(name) => {
+              setSelectedName(name);
+              setAiError(null);
+            }}
             onUpdateProjectConfig={updateProjectConfig}
             onSwitchProject={handleSwitchProject}
             onRequestStopDocker={handleRequestStopDocker}
@@ -812,6 +940,10 @@ export default function App() {
             selectedHasWeb={projectHasWeb(selectedProject)}
             selectedCanActivate={projectCanActivate(selectedProject)}
             chromeProfiles={chromeProfiles}
+            hasGeminiApiKey={hasGeminiApiKey}
+            analyzingProject={analyzingProject}
+            aiError={aiError}
+            aiAppliedProject={aiAppliedProject}
             getSwitchSummary={getSwitchSummary}
             onUpdateProjectConfig={updateProjectConfig}
             onSwitchProject={handleSwitchProject}
@@ -825,6 +957,13 @@ export default function App() {
             sshTestStatus={sshTestStatus}
             setSshTestStatus={setSshTestStatus}
             onRunCommand={handleRunCommand}
+            onAnalyzeProject={handleAnalyzeProject}
+            onClearAiAnalysis={handleClearAiAnalysis}
+            onApplyAiRecommendations={handleApplyAiRecommendations}
+            onOpenAiSettings={() => {
+              setSettingsTab("ai");
+              setShowSettingsModal(true);
+            }}
           />
         )}
 
