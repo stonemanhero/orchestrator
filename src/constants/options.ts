@@ -50,15 +50,14 @@ export const TERMINAL_OPTIONS: {
 ];
 
 export const API_BASE =
-  typeof window !== "undefined" &&
-  (window.location.protocol === "tauri:" ||
-    window.location.hostname === "tauri.localhost")
+  typeof window !== "undefined" && window.location.port !== "1420"
     ? "http://127.0.0.1:1420"
     : "";
 
 export const BTN_GREEN =
-  "bg-th-accent/15 hover:bg-th-accent/25 text-th-highlight border border-th-accent";
+  "bg-th-accent/20 hover:bg-th-accent/35 text-th-highlight border border-th-accent";
 export const BTN_RED =
-  "bg-th-danger-border/15 hover:bg-th-danger-border/25 text-th-danger border border-th-danger-border";
+  "bg-th-danger-border/20 hover:bg-th-danger-border/35 text-th-danger border border-th-danger-border";
 export const INPUT_BASE =
-  "h-8 px-2.5 rounded bg-th-bg-panel border border-th-border text-xs text-th-text-main placeholder-th-text-muted focus:outline-none focus:border-th-accent";
+  "h-8 bg-th-bg-input text-th-text-main border border-th-border rounded-md px-2.5 text-xs focus:outline-none focus:border-th-accent";
+
