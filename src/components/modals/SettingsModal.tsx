@@ -223,7 +223,7 @@ export function SettingsModal({
                       onKeyDown={(e) => {
                         if (e.key === "Enter") handleCreateTheme();
                       }}
-                      placeholder="New theme name..."
+                      placeholder="Theme name"
                       className={`w-44 select-text ${INPUT_BASE}`}
                     />
                     <button
@@ -477,7 +477,7 @@ export function SettingsModal({
                           });
                         }
                       }}
-                      placeholder="e.g. /usr/local/bin/my-ide --new-window"
+                      placeholder="Custom IDE command"
                       className={`w-full font-mono select-text ${INPUT_BASE}`}
                     />
                     <p className="text-[11px] text-th-text-muted">
@@ -529,7 +529,7 @@ export function SettingsModal({
                           });
                         }
                       }}
-                      placeholder="e.g. /usr/bin/firefox --new-window"
+                      placeholder="Custom browser command"
                       className={`w-full font-mono select-text ${INPUT_BASE}`}
                     />
                     <p className="text-[11px] text-th-text-muted">
@@ -579,7 +579,7 @@ export function SettingsModal({
                           });
                         }
                       }}
-                      placeholder="e.g. /usr/bin/alacritty -e"
+                      placeholder="Custom terminal command"
                       className={`w-full font-mono select-text ${INPUT_BASE}`}
                     />
                     <p className="text-[11px] text-th-text-muted">
@@ -614,7 +614,7 @@ export function SettingsModal({
                     onKeyDown={(e) => {
                       if (e.key === "Enter") onSaveProjectsRoot();
                     }}
-                    placeholder="~/Projects"
+                    placeholder="Projects directory"
                     className={`flex-1 font-mono select-text ${INPUT_BASE}`}
                   />
                   <button

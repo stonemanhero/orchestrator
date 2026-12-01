@@ -58,7 +58,7 @@ export function NotesModal({
               onClose();
             }
           }}
-          placeholder="Write project notes, credentials, test accounts, URLs, or reminders..."
+          placeholder="Notes"
           rows={9}
           autoFocus
           className="w-full p-3 rounded-md bg-th-bg-input border border-th-border text-xs font-mono text-th-text-main placeholder-[#484f58] focus:outline-none focus:border-th-accent resize-y select-text"

@@ -108,7 +108,7 @@ export function HeaderBar({
                     onKeyDown={(e) => {
                       if (e.key === "Enter") onSaveProjectsRoot();
                     }}
-                    placeholder="~/Projects"
+                    placeholder="Projects directory"
                     className={`w-64 font-mono ${INPUT_BASE}`}
                     autoFocus
                   />

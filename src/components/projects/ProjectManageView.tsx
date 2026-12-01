@@ -792,7 +792,7 @@ export function ProjectManageView({
                       );
                     }
                   }}
-                  placeholder="e.g. npm run dev, php artisan serve, python3 -m http.server 8000"
+                  placeholder="Server command"
                   className={`flex-1 font-mono select-text ${INPUT_BASE}`}
                 />
                 <button
@@ -886,7 +886,7 @@ export function ProjectManageView({
                         ideCustomCommand: e.target.value,
                       })
                     }
-                    placeholder="e.g. /usr/local/bin/my-ide --new-window"
+                    placeholder="Custom IDE command"
                     className={`w-full font-mono select-text ${INPUT_BASE}`}
                   />
                   <p className="text-[11px] text-th-text-muted">
@@ -960,7 +960,7 @@ export function ProjectManageView({
                           browserCustomCommand: e.target.value,
                         })
                       }
-                      placeholder="e.g. /usr/bin/firefox --new-window"
+                      placeholder="Custom browser command"
                       className={`w-full font-mono select-text ${INPUT_BASE}`}
                     />
                     <p className="text-[11px] text-th-text-muted">
@@ -1074,7 +1074,7 @@ export function ProjectManageView({
                             setNewUrlInput("");
                           }
                         }}
-                        placeholder="http://localhost:8088"
+                        placeholder="URL"
                         className={`flex-1 min-w-0 font-mono ${INPUT_BASE}`}
                       />
                       <button
@@ -1320,7 +1320,7 @@ export function ProjectManageView({
                                     );
                                   }
                                 }}
-                                placeholder="cache flush, plugin list..."
+                                placeholder="Command"
                                 className="flex-1 min-w-0 h-full px-2.5 bg-transparent text-xs font-mono text-th-text-main placeholder-th-text-muted focus:outline-none select-text"
                               />
                             </div>
@@ -1404,7 +1404,7 @@ export function ProjectManageView({
                                 sshSessions: next,
                               });
                             }}
-                            placeholder="e.g. Production / Staging"
+                            placeholder="Label"
                             className={`w-full ${INPUT_BASE}`}
                           />
                         </div>
@@ -1425,7 +1425,7 @@ export function ProjectManageView({
                                 sshSessions: next,
                               });
                             }}
-                            placeholder="ssh user@server.com -p 22"
+                            placeholder="SSH command"
                             className={`w-full font-mono !text-th-highlight ${INPUT_BASE}`}
                           />
                         </div>
@@ -1447,7 +1447,7 @@ export function ProjectManageView({
                                   sshSessions: next,
                                 });
                               }}
-                              placeholder="Leave empty for SSH key / prompt"
+                              placeholder="Password"
                               className={`w-full pr-8 font-mono ${INPUT_BASE}`}
                             />
                             <button
@@ -1566,7 +1566,7 @@ export function ProjectManageView({
                       type="text"
                       value={newSshLabel}
                       onChange={(e) => setNewSshLabel(e.target.value)}
-                      placeholder="e.g. Production"
+                      placeholder="Label"
                       className={`w-full ${INPUT_BASE}`}
                     />
                   </div>
@@ -1588,7 +1588,7 @@ export function ProjectManageView({
                           });
                         }
                       }}
-                      placeholder="ssh user@example.com -p 22"
+                      placeholder="SSH command"
                       className={`w-full font-mono !text-th-highlight ${INPUT_BASE}`}
                     />
                   </div>
@@ -1611,7 +1611,7 @@ export function ProjectManageView({
                             });
                           }
                         }}
-                        placeholder="Optional password"
+                        placeholder="Password"
                         className={`w-full pr-8 font-mono ${INPUT_BASE}`}
                       />
                       <button
