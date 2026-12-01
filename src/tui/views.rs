@@ -11,14 +11,15 @@ use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{
-    Block, Borders, Cell, Clear, List, ListItem, ListState, Paragraph, Row, Table, TableState, Wrap,
+    BorderType, Borders, Cell, Clear, List, ListItem, ListState, Paragraph, Row, Table, TableState,
+    Wrap,
 };
 use ratatui::Frame;
 
 pub fn render(f: &mut Frame, app: &mut App) {
     let area = f.area();
 
-    // Vertical layout: Header (1 line) | Main Content (min) | Optional Log Drawer (10 lines) | Footer Bar (2 lines)
+    // Vertical layout: Header (3) | Main Content (min) | Optional Log Drawer (10) | Footer Bar (2)
     let mut constraints = vec![Constraint::Length(3), Constraint::Min(8)];
     if app.show_logs {
         constraints.push(Constraint::Length(10));
@@ -57,6 +58,24 @@ pub fn render(f: &mut Frame, app: &mut App) {
     }
 }
 
+fn shorten_home(path: &str) -> String {
+    if let Some(home) = dirs::home_dir() {
+        let home_str = home.to_string_lossy();
+        if let Some(rest) = path.strip_prefix(home_str.as_ref()) {
+            return format!("~{rest}");
+        }
+    }
+    path.to_string()
+}
+
+fn format_display_url(raw: &str) -> String {
+    if let Some(path) = raw.strip_prefix("file://") {
+        let fname = path.rsplit('/').next().unwrap_or("index.html");
+        return format!("{fname} (local)");
+    }
+    raw.to_string()
+}
+
 fn render_header(f: &mut Frame, app: &App, area: Rect) {
     let active_names: Vec<&str> = app
         .projects
@@ -65,44 +84,58 @@ fn render_header(f: &mut Frame, app: &App, area: Rect) {
         .map(|p| p.name.as_str())
         .collect();
 
+    let short_root = shorten_home(&app.settings.projects_root);
     let mut left_spans = vec![
         Span::styled(" ◈ Orchestrator ", theme::title()),
         Span::styled("│ ", theme::muted()),
-        Span::styled(&app.settings.projects_root, theme::cyan()),
+        Span::styled(short_root.clone(), theme::cyan()),
         Span::styled(format!(" ({})", app.projects.len()), theme::muted()),
     ];
 
+    let mut left_len =
+        " ◈ Orchestrator │ ".chars().count() + short_root.chars().count() + format!(" ({})", app.projects.len()).chars().count();
+
     if let Screen::Manage(ref name) = app.screen {
-        left_spans.push(Span::styled("  ›  ", theme::muted()));
+        left_spans.push(Span::styled(" › ", theme::muted()));
         left_spans.push(Span::styled(name.clone(), theme::heading()));
+        left_len += 3 + name.chars().count();
     }
 
     if app.scanning {
-        left_spans.push(Span::styled(
-            format!("  {} Scanning...", app.spinner_char()),
-            theme::warn(),
-        ));
+        let txt = format!("  {} Scanning...", app.spinner_char());
+        left_len += txt.chars().count();
+        left_spans.push(Span::styled(txt, theme::warn()));
     } else if let Some(ref busy) = app.busy_project {
-        left_spans.push(Span::styled(
-            format!("  {} Working on {busy}...", app.spinner_char()),
-            theme::warn(),
-        ));
+        let txt = format!("  {} {busy}...", app.spinner_char());
+        left_len += txt.chars().count();
+        left_spans.push(Span::styled(txt, theme::warn()));
     } else if app.stopping_all {
-        left_spans.push(Span::styled(
-            format!("  {} Stopping all...", app.spinner_char()),
-            theme::danger(),
-        ));
+        let txt = format!("  {} Stopping all...", app.spinner_char());
+        left_len += txt.chars().count();
+        left_spans.push(Span::styled(txt, theme::danger()));
     }
 
-    if !active_names.is_empty() {
-        left_spans.push(Span::styled("   ● Active: ", theme::running()));
-        left_spans.push(Span::styled(active_names.join(", "), theme::running()));
-    }
+    let (right_spans, right_len) = if !active_names.is_empty() {
+        let joined = active_names.join(", ");
+        let txt = format!("● Active: {joined} ");
+        let len = txt.chars().count();
+        (vec![Span::styled(txt, theme::running())], len)
+    } else {
+        let txt = "○ Idle ".to_string();
+        let len = txt.chars().count();
+        (vec![Span::styled(txt, theme::muted())], len)
+    };
 
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_style(theme::border());
-    let header = Paragraph::new(Line::from(left_spans)).block(block);
+    let inner_w = area.width.saturating_sub(2) as usize;
+    let gap = inner_w.saturating_sub(left_len + right_len);
+    if gap > 0 {
+        left_spans.push(Span::raw(" ".repeat(gap)));
+    } else {
+        left_spans.push(Span::raw("  "));
+    }
+    left_spans.extend(right_spans);
+
+    let header = Paragraph::new(Line::from(left_spans)).block(theme::rounded_block());
     f.render_widget(header, area);
 }
 
@@ -111,40 +144,24 @@ fn render_header(f: &mut Frame, app: &App, area: Rect) {
 // =============================================================================
 
 fn render_project_list(f: &mut Frame, app: &mut App, area: Rect) {
-    let chunks = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Length(3), Constraint::Min(5)])
-        .split(area);
-
-    // Search + Filter toolbar
-    let toolbar_chunks = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([Constraint::Min(24), Constraint::Length(52)])
-        .split(chunks[0]);
-
-    let search_border = if app.search_focused {
-        theme::border_active()
+    let show_preview = !app.show_logs && area.height >= 15;
+    let chunks = if show_preview {
+        Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([
+                Constraint::Length(3), // Search + Filters
+                Constraint::Min(6),    // Project table
+                Constraint::Length(4), // Selected project preview
+            ])
+            .split(area)
     } else {
-        theme::border()
+        Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([Constraint::Length(3), Constraint::Min(5)])
+            .split(area)
     };
-    let search_text = if app.search.is_empty() && !app.search_focused {
-        Span::styled("Search projects... (press /)", theme::muted())
-    } else if app.search_focused {
-        Span::styled(format!("{}▌", app.search), theme::heading())
-    } else {
-        Span::styled(app.search.clone(), theme::heading())
-    };
-    let search_box = Paragraph::new(Line::from(vec![
-        Span::styled(" / ", theme::key_badge()),
-        search_text,
-    ]))
-    .block(
-        Block::default()
-            .borders(Borders::ALL)
-            .border_style(search_border),
-    );
-    f.render_widget(search_box, toolbar_chunks[0]);
 
+    // Dynamically size Filter bar so pills NEVER clip even at 80 columns
     let fav_n = app
         .projects
         .iter()
@@ -154,29 +171,63 @@ fn render_project_list(f: &mut Frame, app: &mut App, area: Rect) {
     let run_n = app.projects.iter().filter(|p| p.is_running).count();
     let doc_n = app.projects.iter().filter(|p| p.has_docker_compose).count();
 
-    let tab_span = |key: &str, label: &str, count: usize, active: bool| -> Span {
-        let txt = format!(" [{key}] {label}({count}) ");
-        if active {
+    let compact = area.width < 92;
+    let mk_pill = |key: &str, label: &str, count: usize, active: bool| -> (Span<'static>, usize) {
+        let txt = if compact {
+            format!(" {key}:{label}({count}) ")
+        } else {
+            format!(" [{key}] {label}({count}) ")
+        };
+        let len = txt.chars().count();
+        let span = if active {
             Span::styled(txt, theme::active_tab())
         } else {
             Span::styled(txt, theme::muted())
-        }
+        };
+        (span, len)
     };
 
-    let filters = Paragraph::new(Line::from(vec![
-        tab_span("1", "Fav", fav_n, app.filter == FilterMode::Favorites),
-        Span::raw(" "),
-        tab_span("2", "All", all_n, app.filter == FilterMode::All),
-        Span::raw(" "),
-        tab_span("3", "Run", run_n, app.filter == FilterMode::Running),
-        Span::raw(" "),
-        tab_span("4", "Docker", doc_n, app.filter == FilterMode::Docker),
+    let (p1, l1) = mk_pill("1", "Fav", fav_n, app.filter == FilterMode::Favorites);
+    let (p2, l2) = mk_pill("2", "All", all_n, app.filter == FilterMode::All);
+    let (p3, l3) = mk_pill("3", "Run", run_n, app.filter == FilterMode::Running);
+    let (p4, l4) = mk_pill("4", "Docker", doc_n, app.filter == FilterMode::Docker);
+
+    let filter_box_width = (l1 + l2 + l3 + l4 + 5).min(area.width.saturating_sub(14) as usize) as u16;
+
+    let toolbar_chunks = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Min(14), Constraint::Length(filter_box_width)])
+        .split(chunks[0]);
+
+    let search_block = if app.search_focused {
+        theme::rounded_block_active()
+    } else {
+        theme::rounded_block()
+    };
+    let search_text = if app.search.is_empty() && !app.search_focused {
+        Span::styled("Search", theme::muted())
+    } else if app.search_focused {
+        Span::styled(format!("{}▌", app.search), theme::heading())
+    } else {
+        Span::styled(app.search.clone(), theme::heading())
+    };
+    let search_box = Paragraph::new(Line::from(vec![
+        Span::styled(" / ", theme::key_badge()),
+        search_text,
     ]))
-    .block(
-        Block::default()
-            .borders(Borders::ALL)
-            .border_style(theme::border()),
-    );
+    .block(search_block);
+    f.render_widget(search_box, toolbar_chunks[0]);
+
+    let filters = Paragraph::new(Line::from(vec![
+        p1,
+        Span::raw(" "),
+        p2,
+        Span::raw(" "),
+        p3,
+        Span::raw(" "),
+        p4,
+    ]))
+    .block(theme::rounded_block());
     f.render_widget(filters, toolbar_chunks[1]);
 
     // Project Table
@@ -195,40 +246,49 @@ fn render_project_list(f: &mut Frame, app: &mut App, area: Rect) {
     let list = app.filtered_projects();
     if list.is_empty() {
         let msg = if app.scanning {
-            "Scanning workspace..."
+            " Scanning workspace..."
         } else if !app.search.is_empty() {
-            "No projects match your search. Press Esc to clear."
+            " No projects match your search. Press Esc to clear."
         } else if app.filter == FilterMode::Favorites {
-            "No favorites yet. Press [2] for All projects and press [f] to star favorites."
+            " No favorites yet. Press [2] for All and [f] to star favorites."
         } else {
-            "No projects found in workspace. Press [s] to configure your Projects Directory."
+            " No projects found. Press [s] to configure your Projects Directory."
         };
-        let empty = Paragraph::new(Line::from(vec![Span::styled(msg, theme::muted())])).block(
-            Block::default()
-                .borders(Borders::ALL)
-                .border_style(theme::border())
-                .title(" Projects "),
-        );
+        let empty = Paragraph::new(Line::from(vec![Span::styled(msg, theme::muted())]))
+            .block(theme::rounded_block().title(" Projects "));
         f.render_widget(empty, table_area);
+        if show_preview {
+            render_selected_preview(f, app, None, chunks[2]);
+        }
         return;
     }
 
-    let header = Row::new(vec![
-        Cell::from(" ★"),
-        Cell::from("PROJECT"),
-        Cell::from("STATUS"),
-        Cell::from("PRIMARY URL / GIT"),
-        Cell::from("IDE / DOCKER"),
-    ])
-    .style(theme::muted().add_modifier(Modifier::BOLD));
+    let show_meta_col = table_area.width >= 76;
+    let header_cells = if show_meta_col {
+        vec![
+            Cell::from("★"),
+            Cell::from("PROJECT"),
+            Cell::from("STATUS"),
+            Cell::from("URL / GIT"),
+            Cell::from("STACK"),
+        ]
+    } else {
+        vec![
+            Cell::from("★"),
+            Cell::from("PROJECT"),
+            Cell::from("STATUS"),
+            Cell::from("URL / GIT"),
+        ]
+    };
+    let header = Row::new(header_cells).style(theme::muted().add_modifier(Modifier::BOLD));
 
     let rows: Vec<Row> = list
         .iter()
         .map(|p| {
             let fav = if p.config.favorite.unwrap_or(false) {
-                Span::styled(" ★", theme::warn())
+                Span::styled("★", theme::warn())
             } else {
-                Span::styled(" ·", theme::muted())
+                Span::styled("·", theme::muted())
             };
 
             let status = if p.is_running {
@@ -243,7 +303,7 @@ fn render_project_list(f: &mut Frame, app: &mut App, area: Rect) {
                 .as_ref()
                 .and_then(|u| u.first())
                 .or_else(|| p.detected_urls.first())
-                .map(|u| Span::styled(u.clone(), theme::cyan()))
+                .map(|u| Span::styled(format_display_url(u), theme::cyan()))
                 .or_else(|| {
                     p.git_remote
                         .as_ref()
@@ -259,7 +319,7 @@ fn render_project_list(f: &mut Frame, app: &mut App, area: Rect) {
                 .unwrap_or(&app.settings.ide);
             let ide_short = find_ide_option(ide_val).short_label;
             let meta = if p.has_docker_compose {
-                format!("{ide_short} • {} svc", p.compose_services.len())
+                format!("{ide_short} · {}svc", p.compose_services.len())
             } else if !p.detected_server_command.is_empty()
                 || p.config
                     .server_command
@@ -267,7 +327,7 @@ fn render_project_list(f: &mut Frame, app: &mut App, area: Rect) {
                     .map(|s| !s.is_empty())
                     .unwrap_or(false)
             {
-                format!("{ide_short} • Server")
+                format!("{ide_short} · App")
             } else {
                 ide_short.to_string()
             };
@@ -278,37 +338,101 @@ fn render_project_list(f: &mut Frame, app: &mut App, area: Rect) {
                 theme::heading()
             };
 
-            Row::new(vec![
-                Cell::from(fav),
-                Cell::from(Span::styled(p.name.clone(), name_style)),
-                Cell::from(status),
-                Cell::from(url_or_git),
-                Cell::from(Span::styled(meta, theme::muted())),
-            ])
+            if show_meta_col {
+                Row::new(vec![
+                    Cell::from(fav),
+                    Cell::from(Span::styled(p.name.clone(), name_style)),
+                    Cell::from(status),
+                    Cell::from(url_or_git),
+                    Cell::from(Span::styled(meta, theme::muted())),
+                ])
+            } else {
+                Row::new(vec![
+                    Cell::from(fav),
+                    Cell::from(Span::styled(p.name.clone(), name_style)),
+                    Cell::from(status),
+                    Cell::from(url_or_git),
+                ])
+            }
         })
         .collect();
 
-    let widths = [
-        Constraint::Length(3),
-        Constraint::Percentage(24),
-        Constraint::Length(11),
-        Constraint::Percentage(40),
-        Constraint::Percentage(22),
-    ];
+    let widths: Vec<Constraint> = if show_meta_col {
+        vec![
+            Constraint::Length(2),  // ★
+            Constraint::Min(18),    // PROJECT (fits new-norm-front, wp-plugins-lab)
+            Constraint::Length(10), // STATUS
+            Constraint::Min(22),    // URL / GIT
+            Constraint::Length(16), // STACK
+        ]
+    } else {
+        vec![
+            Constraint::Length(2),
+            Constraint::Min(18),
+            Constraint::Length(10),
+            Constraint::Min(16),
+        ]
+    };
 
     let table = Table::new(rows, widths)
         .header(header)
-        .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .border_style(theme::border())
-                .title(format!(" Projects ({}) ", list.len())),
-        )
-        .row_highlight_style(theme::selected_row());
+        .block(theme::rounded_block().title(format!(" Projects ({}) ", list.len())))
+        .row_highlight_style(theme::selected_row())
+        .highlight_symbol("▸ ");
 
     let mut state = TableState::default().with_selected(Some(app.list_selected));
     *state.offset_mut() = app.list_scroll;
     f.render_stateful_widget(table, table_area, &mut state);
+
+    if show_preview {
+        let selected_proj = list.get(app.list_selected).copied().cloned();
+        render_selected_preview(f, app, selected_proj.as_ref(), chunks[2]);
+    }
+}
+
+fn render_selected_preview(
+    f: &mut Frame,
+    app: &App,
+    proj: Option<&ProjectInfo>,
+    area: Rect,
+) {
+    let Some(p) = proj else {
+        f.render_widget(theme::rounded_block().title(" Details "), area);
+        return;
+    };
+
+    let short_path = shorten_home(&p.path);
+    let mut line1 = vec![
+        Span::styled(" Path: ", theme::muted()),
+        Span::raw(short_path),
+    ];
+    if let Some(ref git) = p.git_remote {
+        line1.push(Span::styled("  │  Git: ", theme::muted()));
+        line1.push(Span::styled(git.clone(), theme::cyan()));
+    }
+
+    let ssh_n = p.config.ssh_sessions.as_ref().map(|v| v.len()).unwrap_or(0);
+    let has_notes = p
+        .config
+        .notes
+        .as_deref()
+        .map(|s| !s.trim().is_empty())
+        .unwrap_or(false);
+
+    let mut line2 = vec![
+        Span::styled(" Activate: ", theme::muted()),
+        Span::styled(app.get_switch_summary(p), theme::accent()),
+    ];
+    if ssh_n > 0 {
+        line2.push(Span::styled(format!("  │  SSH: {ssh_n}"), theme::cyan()));
+    }
+    if has_notes {
+        line2.push(Span::styled("  │  Notes ●", theme::warn()));
+    }
+
+    let preview = Paragraph::new(vec![Line::from(line1), Line::from(line2)])
+        .block(theme::rounded_block().title(format!(" {} ", p.name)));
+    f.render_widget(preview, area);
 }
 
 // =============================================================================
@@ -321,14 +445,14 @@ fn section_divider<'a>(title: &'a str, width: u16) -> Line<'a> {
     Line::from(vec![
         Span::styled("── ", theme::accent()),
         Span::styled(title.to_uppercase(), theme::accent()),
-        Span::styled(format!(" {}", "─".repeat(fill)), theme::muted()),
+        Span::styled(format!(" {}", "─".repeat(fill)), theme::border()),
     ])
 }
 
 fn render_project_manage(f: &mut Frame, app: &App, pname: &str, area: Rect) {
     let Some(proj) = app.projects.iter().find(|p| p.name == pname) else {
-        let missing = Paragraph::new("Project not found. Press Esc to return.")
-            .block(Block::default().borders(Borders::ALL));
+        let missing = Paragraph::new(" Project not found. Press Esc to return.")
+            .block(theme::rounded_block());
         f.render_widget(missing, area);
         return;
     };
@@ -383,9 +507,9 @@ fn render_manage_details(f: &mut Frame, app: &App, proj: &ProjectInfo, area: Rec
         Span::styled("☆ ", theme::muted())
     };
     let status = if proj.is_running {
-        Span::styled(" ● RUNNING ", theme::running())
+        Span::styled("● RUNNING", theme::running())
     } else {
-        Span::styled(" ○ Stopped ", theme::muted())
+        Span::styled("○ Stopped", theme::muted())
     };
 
     let ide_val = proj
@@ -413,22 +537,22 @@ fn render_manage_details(f: &mut Frame, app: &App, proj: &ProjectInfo, area: Rec
         Span::styled(&proj.name, theme::heading()),
         Span::raw("  "),
         status,
-        Span::styled("   │ ", theme::muted()),
-        Span::styled(format!("IDE: {ide_lbl}"), theme::cyan()),
-        Span::styled("  •  ", theme::muted()),
-        Span::styled(format!("Browser: {br_lbl}"), theme::cyan()),
+        Span::styled("  │ ", theme::muted()),
+        Span::styled(ide_lbl, theme::cyan()),
+        Span::styled(" · ", theme::muted()),
+        Span::styled(br_lbl, theme::cyan()),
     ];
     if proj.has_docker_compose {
-        line1.push(Span::styled("  •  ", theme::muted()));
+        line1.push(Span::styled(" · ", theme::muted()));
         line1.push(Span::styled(
-            format!("Docker: {} containers", proj.compose_services.len()),
+            format!("{} svc", proj.compose_services.len()),
             theme::cyan(),
         ));
     }
 
     let line2 = Line::from(vec![
         Span::styled(" Directory:   ", theme::muted()),
-        Span::raw(&proj.path),
+        Span::raw(shorten_home(&proj.path)),
     ]);
     let line3 = Line::from(vec![
         Span::styled(" Repository:  ", theme::muted()),
@@ -439,11 +563,8 @@ fn render_manage_details(f: &mut Frame, app: &App, proj: &ProjectInfo, area: Rec
         Span::styled(app.get_switch_summary(proj), theme::accent()),
     ]);
 
-    let p = Paragraph::new(vec![Line::from(line1), line2, line3, line4]).block(
-        Block::default()
-            .borders(Borders::ALL)
-            .border_style(theme::border()),
-    );
+    let p = Paragraph::new(vec![Line::from(line1), line2, line3, line4])
+        .block(theme::rounded_block());
     f.render_widget(p, area);
 }
 
@@ -453,13 +574,13 @@ fn render_manage_actions(f: &mut Frame, _app: &App, proj: &ProjectInfo, area: Re
     } else if project_can_activate(proj) {
         Span::styled(" [a] ▶ Activate ", theme::running())
     } else {
-        Span::styled(" [a] Activate (n/a) ", theme::muted())
+        Span::styled(" [a] Activate ", theme::muted())
     };
 
     let browser_span = if project_has_web(proj) {
-        Span::styled(" [b] Browser ", theme::heading())
+        Span::styled("[b] Browser", theme::heading())
     } else {
-        Span::styled(" [b] Browser (n/a) ", theme::muted())
+        Span::styled("[b] Browser", theme::muted())
     };
 
     let notes_dot = if proj
@@ -477,27 +598,23 @@ fn render_manage_actions(f: &mut Frame, _app: &App, proj: &ProjectInfo, area: Re
     let ssh_n = proj.config.ssh_sessions.as_ref().map(|v| v.len()).unwrap_or(0);
     let mut spans = vec![
         act_span,
-        Span::styled(" │ ", theme::muted()),
+        Span::styled("│ ", theme::muted()),
         Span::styled("[i] IDE", theme::heading()),
-        Span::raw("   "),
+        Span::raw("  "),
         browser_span,
-        Span::raw("   "),
-        Span::styled("[t] Host Terminal", theme::heading()),
-        Span::raw("   "),
+        Span::raw("  "),
+        Span::styled("[t] Terminal", theme::heading()),
+        Span::raw("  "),
         Span::styled(format!("[n] Notes{notes_dot}"), theme::heading()),
-        Span::raw("   "),
-        Span::styled("[f] Favorite", theme::heading()),
+        Span::raw("  "),
+        Span::styled("[f] Fav", theme::heading()),
     ];
     if ssh_n > 0 {
-        spans.push(Span::raw("   "));
-        spans.push(Span::styled(format!("[5] SSH ({ssh_n})"), theme::accent()));
+        spans.push(Span::raw("  "));
+        spans.push(Span::styled(format!("[5] SSH({ssh_n})"), theme::accent()));
     }
 
-    let p = Paragraph::new(Line::from(spans)).block(
-        Block::default()
-            .borders(Borders::ALL)
-            .border_style(theme::border()),
-    );
+    let p = Paragraph::new(Line::from(spans)).block(theme::rounded_block());
     f.render_widget(p, area);
 }
 
@@ -507,16 +624,16 @@ fn render_manage_tabs(f: &mut Frame, app: &App, proj: &ProjectInfo, area: Rect) 
     for (idx, t) in tabs.iter().enumerate() {
         let num = idx + 1;
         let label = match t {
-            ManageTab::Startup => format!(" [{num}] Startup & Server "),
-            ManageTab::Ide => format!(" [{num}] IDE "),
-            ManageTab::Browser => format!(" [{num}] Browser & URLs "),
-            ManageTab::Docker => format!(" [{num}] Docker ({}) ", proj.compose_services.len()),
+            ManageTab::Startup => format!(" {num}:Startup "),
+            ManageTab::Ide => format!(" {num}:IDE "),
+            ManageTab::Browser => format!(" {num}:Browser & URLs "),
+            ManageTab::Docker => format!(" {num}:Docker({}) ", proj.compose_services.len()),
             ManageTab::Ssh => {
                 let n = proj.config.ssh_sessions.as_ref().map(|v| v.len()).unwrap_or(0);
                 if n > 0 {
-                    format!(" [{num}] SSH ({n}) ")
+                    format!(" {num}:SSH({n}) ")
                 } else {
-                    format!(" [{num}] SSH ")
+                    format!(" {num}:SSH ")
                 }
             }
         };
@@ -573,20 +690,18 @@ fn render_tab_startup(f: &mut Frame, app: &App, proj: &ProjectInfo, area: Rect) 
                     theme::muted(),
                 )
             } else {
-                Span::styled("(none — press Enter to set)", theme::muted())
+                Span::styled("(none — Enter to set)", theme::muted())
             }
         });
 
     items.push(ListItem::new(Line::from(vec![
-        Span::styled("Server / App Command: ", theme::heading()),
+        Span::styled("Server Command: ", theme::heading()),
         srv_val,
     ])));
 
     let list = List::new(items)
         .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .border_style(theme::border())
+            theme::rounded_block()
                 .title(" Startup & Server  (↑/↓ select • Space/Enter toggle or edit) "),
         )
         .highlight_style(theme::selected_row())
@@ -621,12 +736,7 @@ fn render_tab_ide(f: &mut Frame, app: &App, proj: &ProjectInfo, area: Rect) {
     ];
 
     let list = List::new(items)
-        .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .border_style(theme::border())
-                .title(" IDE Override  (←/→ cycle • Enter pick or edit) "),
-        )
+        .block(theme::rounded_block().title(" IDE Override  (←/→ cycle • Enter pick/edit) "))
         .highlight_style(theme::selected_row())
         .highlight_symbol("▸ ");
 
@@ -667,25 +777,28 @@ fn render_tab_browser(f: &mut Frame, app: &App, proj: &ProjectInfo, area: Rect) 
     let urls = proj.config.urls.clone().unwrap_or_default();
     for u in &urls {
         items.push(ListItem::new(Line::from(vec![
-            Span::styled("Configured URL:         ", theme::muted()),
-            Span::styled(u.clone(), theme::cyan()),
+            Span::styled("URL: ", theme::muted()),
+            Span::styled(format_display_url(u), theme::cyan()),
             Span::styled("   [o] open  [d] delete", theme::muted()),
         ])));
     }
 
     if urls.is_empty() && !proj.detected_urls.is_empty() {
+        let formatted: Vec<String> = proj
+            .detected_urls
+            .iter()
+            .map(|u| format_display_url(u))
+            .collect();
         items.push(ListItem::new(Line::from(vec![
-            Span::styled("Auto-detected URLs:     ", theme::muted()),
-            Span::styled(proj.detected_urls.join(", "), theme::muted()),
+            Span::styled("Detected URLs: ", theme::muted()),
+            Span::styled(formatted.join(", "), theme::muted()),
         ])));
     }
 
     let list = List::new(items)
         .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .border_style(theme::border())
-                .title(" Browser & URLs  (←/→ cycle • Enter pick/open • [+] add URL • [d] remove URL) "),
+            theme::rounded_block()
+                .title(" Browser & URLs  (←/→ cycle • [+] add URL • [o] open • [d] del) "),
         )
         .highlight_style(theme::selected_row())
         .highlight_symbol("▸ ");
@@ -707,14 +820,14 @@ fn render_tab_docker(f: &mut Frame, app: &App, proj: &ProjectInfo, area: Rect) {
                 let ports = if rc.ports.is_empty() {
                     String::new()
                 } else {
-                    format!("  ports: {}", rc.ports)
+                    format!("  {}", rc.ports)
                 };
-                Span::styled(format!("● {} {ports}", rc.status), theme::running())
+                Span::styled(format!("● {}{ports}", rc.status), theme::running())
             } else {
                 Span::styled("○ Stopped", theme::muted())
             };
             ListItem::new(Line::from(vec![
-                Span::styled(format!("{svc:<22}"), theme::heading()),
+                Span::styled(format!("{svc:<20}"), theme::heading()),
                 status,
             ]))
         })
@@ -722,10 +835,8 @@ fn render_tab_docker(f: &mut Frame, app: &App, proj: &ProjectInfo, area: Rect) {
 
     let list = List::new(items)
         .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .border_style(theme::border())
-                .title(" Docker Compose Services  (Enter/[c] container shell • [w] run command • [a] up/down) "),
+            theme::rounded_block()
+                .title(" Docker Services  (Enter/[c] shell • [w] run cmd • [a] up/down) "),
         )
         .highlight_style(theme::selected_row())
         .highlight_symbol("▸ ");
@@ -740,7 +851,7 @@ fn render_tab_ssh(f: &mut Frame, app: &App, proj: &ProjectInfo, area: Rect) {
         let p = Paragraph::new(vec![
             Line::raw(""),
             Line::from(vec![Span::styled(
-                "  No SSH sessions configured for this project yet.",
+                "  No SSH sessions configured yet.",
                 theme::muted(),
             )]),
             Line::from(vec![
@@ -751,12 +862,7 @@ fn render_tab_ssh(f: &mut Frame, app: &App, proj: &ProjectInfo, area: Rect) {
                 Span::styled(" to add a new SSH session.", theme::muted()),
             ]),
         ])
-        .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .border_style(theme::border())
-                .title(" Saved SSH Sessions  ([+] add session) "),
-        );
+        .block(theme::rounded_block().title(" Saved SSH Sessions  ([+] add) "));
         f.render_widget(p, area);
         return;
     }
@@ -770,7 +876,7 @@ fn render_tab_ssh(f: &mut Frame, app: &App, proj: &ProjectInfo, area: Rect) {
                 .filter(|l| !l.trim().is_empty())
                 .unwrap_or("SSH Session");
             let mut spans = vec![
-                Span::styled(format!("{name:<18}"), theme::heading()),
+                Span::styled(format!("{name:<16}"), theme::heading()),
                 Span::styled(&s.command, theme::cyan()),
             ];
             if s.password.as_deref().map(|p| !p.is_empty()).unwrap_or(false) {
@@ -796,12 +902,8 @@ fn render_tab_ssh(f: &mut Frame, app: &App, proj: &ProjectInfo, area: Rect) {
 
     let list = List::new(items)
         .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .border_style(theme::border())
-                .title(
-                    " Saved SSH Sessions  (Enter/[c] connect in new terminal • [T] test • [+] add • [d] delete) ",
-                ),
+            theme::rounded_block()
+                .title(" Saved SSH Sessions  (Enter/[c] connect • [T] test • [+] add • [d] del) "),
         )
         .highlight_style(theme::selected_row())
         .highlight_symbol("▸ ");
@@ -848,96 +950,117 @@ fn render_log_drawer(f: &mut Frame, app: &App, area: Rect) {
         " Live Logs  ([l] hide • [c] clear) ".to_string()
     } else {
         format!(
-            " Live Logs ({} active processes)  ([l] hide • [c] clear) ",
+            " Live Logs ({} active)  ([l] hide • [c] clear) ",
             procs.len()
         )
     };
 
-    let p = Paragraph::new(lines).block(
-        Block::default()
-            .borders(Borders::ALL)
-            .border_style(theme::border())
-            .title(title),
-    );
+    let p = Paragraph::new(lines).block(theme::rounded_block().title(title));
     f.render_widget(p, area);
 }
 
 fn render_footer(f: &mut Frame, app: &App, area: Rect) {
-    let key_line = match (&app.overlay, &app.screen) {
+    let (line1, line2_default) = match (&app.overlay, &app.screen) {
         (Overlay::None, Screen::List) => {
             if app.search_focused {
-                Line::from(vec![
-                    Span::styled(" [Enter]", theme::key_badge()),
-                    Span::raw(" Done searching  "),
-                    Span::styled("[Esc]", theme::key_badge()),
-                    Span::raw(" Clear search"),
-                ])
+                (
+                    Line::from(vec![
+                        Span::styled(" [Enter]", theme::key_badge()),
+                        Span::raw(" Keep filter   "),
+                        Span::styled("[Esc]", theme::key_badge()),
+                        Span::raw(" Clear search"),
+                    ]),
+                    Line::from(Span::styled(
+                        " Type to filter by project name, URL, or git remote",
+                        theme::muted(),
+                    )),
+                )
             } else {
-                Line::from(vec![
-                    Span::styled(" [Enter]", theme::key_badge()),
-                    Span::raw(" Manage "),
-                    Span::styled("[a]", theme::key_badge()),
-                    Span::raw(" Activate/Stop "),
-                    Span::styled("[i]", theme::key_badge()),
-                    Span::raw(" IDE "),
-                    Span::styled("[b]", theme::key_badge()),
-                    Span::raw(" Browser "),
-                    Span::styled("[t]", theme::key_badge()),
-                    Span::raw(" Term "),
-                    Span::styled("[n]", theme::key_badge()),
-                    Span::raw(" Notes "),
-                    Span::styled("[f]", theme::key_badge()),
-                    Span::raw(" Fav "),
-                    Span::styled("[l]", theme::key_badge()),
-                    Span::raw(" Logs "),
-                    Span::styled("[s]", theme::key_badge()),
-                    Span::raw(" Settings "),
-                    Span::styled("[X]", theme::key_badge()),
-                    Span::raw(" StopAll "),
-                    Span::styled("[?]", theme::key_badge()),
-                    Span::raw(" Help "),
-                    Span::styled("[q]", theme::key_badge()),
-                    Span::raw(" Quit"),
-                ])
+                (
+                    Line::from(vec![
+                        Span::styled(" [Enter]", theme::key_badge()),
+                        Span::raw(" Manage "),
+                        Span::styled("[a]", theme::key_badge()),
+                        Span::raw(" Act/Stop "),
+                        Span::styled("[i]", theme::key_badge()),
+                        Span::raw(" IDE "),
+                        Span::styled("[b]", theme::key_badge()),
+                        Span::raw(" Browser "),
+                        Span::styled("[t]", theme::key_badge()),
+                        Span::raw(" Term "),
+                        Span::styled("[n]", theme::key_badge()),
+                        Span::raw(" Notes "),
+                        Span::styled("[f]", theme::key_badge()),
+                        Span::raw(" Fav"),
+                    ]),
+                    Line::from(vec![
+                        Span::styled(" [/]", theme::key_badge()),
+                        Span::raw(" Search "),
+                        Span::styled("[1-4]", theme::key_badge()),
+                        Span::raw(" Filter "),
+                        Span::styled("[l]", theme::key_badge()),
+                        Span::raw(" Logs "),
+                        Span::styled("[s]", theme::key_badge()),
+                        Span::raw(" Settings "),
+                        Span::styled("[X]", theme::key_badge()),
+                        Span::raw(" StopAll "),
+                        Span::styled("[?]", theme::key_badge()),
+                        Span::raw(" Help "),
+                        Span::styled("[q]", theme::key_badge()),
+                        Span::raw(" Quit"),
+                    ]),
+                )
             }
         }
-        (Overlay::None, Screen::Manage(_)) => Line::from(vec![
-            Span::styled(" [Esc]", theme::key_badge()),
-            Span::raw(" Back "),
-            Span::styled("[1-5/Tab]", theme::key_badge()),
-            Span::raw(" Tabs "),
-            Span::styled("[↑/↓]", theme::key_badge()),
-            Span::raw(" Row "),
-            Span::styled("[Enter/Space]", theme::key_badge()),
-            Span::raw(" Edit/Run "),
-            Span::styled("[a]", theme::key_badge()),
-            Span::raw(" Act/Stop "),
-            Span::styled("[l]", theme::key_badge()),
-            Span::raw(" Logs "),
-            Span::styled("[s]", theme::key_badge()),
-            Span::raw(" Settings "),
-            Span::styled("[?]", theme::key_badge()),
-            Span::raw(" Help"),
-        ]),
-        _ => Line::from(vec![
-            Span::styled(" [Esc]", theme::key_badge()),
-            Span::raw(" Close dialog"),
-        ]),
+        (Overlay::None, Screen::Manage(_)) => (
+            Line::from(vec![
+                Span::styled(" [Esc]", theme::key_badge()),
+                Span::raw(" Back  "),
+                Span::styled("[1-5/Tab]", theme::key_badge()),
+                Span::raw(" Tabs  "),
+                Span::styled("[↑/↓]", theme::key_badge()),
+                Span::raw(" Row  "),
+                Span::styled("[Enter/Space]", theme::key_badge()),
+                Span::raw(" Toggle/Edit  "),
+                Span::styled("[←/→]", theme::key_badge()),
+                Span::raw(" Cycle"),
+            ]),
+            Line::from(vec![
+                Span::styled(" [a]", theme::key_badge()),
+                Span::raw(" Act/Stop  "),
+                Span::styled("[i]", theme::key_badge()),
+                Span::raw(" IDE  "),
+                Span::styled("[b]", theme::key_badge()),
+                Span::raw(" Browser  "),
+                Span::styled("[t]", theme::key_badge()),
+                Span::raw(" Term  "),
+                Span::styled("[l]", theme::key_badge()),
+                Span::raw(" Logs  "),
+                Span::styled("[s]", theme::key_badge()),
+                Span::raw(" Settings  "),
+                Span::styled("[?]", theme::key_badge()),
+                Span::raw(" Help"),
+            ]),
+        ),
+        _ => (
+            Line::from(vec![
+                Span::styled(" [Esc]", theme::key_badge()),
+                Span::raw(" Close dialog"),
+            ]),
+            Line::raw(""),
+        ),
     };
 
-    let status_line = if let Some(msg) = app.current_toast() {
+    let line2 = if let Some(msg) = app.current_toast() {
         Line::from(vec![
             Span::styled(" ● ", theme::accent()),
             Span::styled(msg, theme::heading()),
         ])
     } else {
-        Line::from(Span::styled(
-            " Pure Rust TUI — Config: ~/.config/orchestrator/  (shared with Desktop app)",
-            theme::muted(),
-        ))
+        line2_default
     };
 
-    f.render_widget(Paragraph::new(vec![key_line, status_line]), area);
+    f.render_widget(Paragraph::new(vec![line1, line2]), area);
 }
 
 // =============================================================================
@@ -945,7 +1068,9 @@ fn render_footer(f: &mut Frame, app: &App, area: Rect) {
 // =============================================================================
 
 fn centered_rect(percent_x: u16, height: u16, area: Rect) -> Rect {
-    let w = (area.width * percent_x / 100).max(46).min(area.width.saturating_sub(2));
+    let w = (area.width * percent_x / 100)
+        .max(46)
+        .min(area.width.saturating_sub(2));
     let h = height.min(area.height.saturating_sub(2));
     let x = area.x + (area.width.saturating_sub(w)) / 2;
     let y = area.y + (area.height.saturating_sub(h)) / 2;
@@ -953,23 +1078,25 @@ fn centered_rect(percent_x: u16, height: u16, area: Rect) -> Rect {
 }
 
 fn render_settings_modal(f: &mut Frame, app: &App, st: &SettingsModalState, area: Rect) {
-    let popup = centered_rect(72, 16, area);
+    let popup = centered_rect(76, 16, area);
     f.render_widget(Clear, popup);
 
-    let outer = Block::default()
-        .borders(Borders::ALL)
-        .border_style(theme::border_active())
-        .title(" Global Settings  ([1-3/Tab] switch tab • [Esc] close) ");
+    let outer = theme::rounded_block_active()
+        .title(" Global Settings  ([1-3/Tab] tab • [Esc] close) ");
     let inner = outer.inner(popup);
     f.render_widget(outer, popup);
 
     let chunks = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([Constraint::Length(2), Constraint::Min(6), Constraint::Length(1)])
+        .constraints([
+            Constraint::Length(2),
+            Constraint::Min(6),
+            Constraint::Length(1),
+        ])
         .split(inner);
 
     let tab_btn = |k: &str, name: &str, active: bool| -> Span {
-        let s = format!(" [{k}] {name} ");
+        let s = format!(" {k}:{name} ");
         if active {
             Span::styled(s, theme::active_tab())
         } else {
@@ -997,7 +1124,11 @@ fn render_settings_modal(f: &mut Frame, app: &App, st: &SettingsModalState, area
                 .map(|t| t.label)
                 .unwrap_or("Auto-detect");
             fn val_or(s: &str) -> &str {
-                if s.is_empty() { "(empty)" } else { s }
+                if s.is_empty() {
+                    "(empty)"
+                } else {
+                    s
+                }
             }
             vec![
                 ListItem::new(Line::from(vec![
@@ -1037,10 +1168,16 @@ fn render_settings_modal(f: &mut Frame, app: &App, st: &SettingsModalState, area
                 ListItem::new(Line::from(vec![c, Span::raw(text.to_string())]))
             };
             vec![
-                mk(ds.stop_others_on_switch, "Stop other running Docker projects first"),
+                mk(
+                    ds.stop_others_on_switch,
+                    "Stop other running Docker projects first",
+                ),
                 mk(ds.start_docker_on_switch, "Start Docker Compose stack"),
                 mk(ds.open_ide_on_switch, "Open project in IDE on Activate"),
-                mk(ds.open_browser_on_switch, "Open project URLs in Browser on Activate"),
+                mk(
+                    ds.open_browser_on_switch,
+                    "Open project URLs in Browser on Activate",
+                ),
             ]
         }
         SettingsTab::Workspace => vec![ListItem::new(Line::from(vec![
@@ -1056,9 +1193,9 @@ fn render_settings_modal(f: &mut Frame, app: &App, st: &SettingsModalState, area
     f.render_stateful_widget(list, chunks[1], &mut ls);
 
     let hint = match st.tab {
-        SettingsTab::Tools => " ↑/↓ navigate • ←/→ cycle • Enter pick/edit • Auto-saves to settings.json",
-        SettingsTab::Startup => " ↑/↓ navigate • Space/Enter toggle • Auto-saves to settings.json",
-        SettingsTab::Workspace => " Enter to edit workspace folder path • Rescans projects on save",
+        SettingsTab::Tools => " ↑/↓ row • ←/→ cycle • Enter pick/edit • Auto-saves",
+        SettingsTab::Startup => " ↑/↓ row • Space/Enter toggle • Auto-saves",
+        SettingsTab::Workspace => " Enter to edit workspace folder • Rescans on save",
     };
     f.render_widget(Paragraph::new(Span::styled(hint, theme::muted())), chunks[2]);
 }
@@ -1067,10 +1204,7 @@ fn render_text_input_modal(f: &mut Frame, modal: &TextInputModal, area: Rect) {
     let popup = centered_rect(64, 7, area);
     f.render_widget(Clear, popup);
 
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_style(theme::border_active())
-        .title(format!(" {} ", modal.title));
+    let block = theme::rounded_block_active().title(format!(" {} ", modal.title));
     let inner = block.inner(popup);
     f.render_widget(block, popup);
 
@@ -1095,17 +1229,14 @@ fn render_text_input_modal(f: &mut Frame, modal: &TextInputModal, area: Rect) {
         Line::raw(""),
         input_line,
         Line::raw(""),
-        Line::from(Span::styled(
-            "[Enter] Save    [Esc] Cancel",
-            theme::muted(),
-        )),
+        Line::from(Span::styled("[Enter] Save    [Esc] Cancel", theme::muted())),
     ];
     f.render_widget(Paragraph::new(lines), inner);
 }
 
 fn render_picker_modal(f: &mut Frame, modal: &PickerModal, area: Rect) {
     let height = (modal.items.len() as u16 + 4).min(18).max(7);
-    let popup = centered_rect(54, height, area);
+    let popup = centered_rect(56, height, area);
     f.render_widget(Clear, popup);
 
     let items: Vec<ListItem> = modal
@@ -1116,9 +1247,7 @@ fn render_picker_modal(f: &mut Frame, modal: &PickerModal, area: Rect) {
 
     let list = List::new(items)
         .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .border_style(theme::border_active())
+            theme::rounded_block_active()
                 .title(format!(" {}  ([Enter] select • [Esc] cancel) ", modal.title)),
         )
         .highlight_style(theme::selected_row())
@@ -1129,13 +1258,10 @@ fn render_picker_modal(f: &mut Frame, modal: &PickerModal, area: Rect) {
 }
 
 fn render_add_ssh_modal(f: &mut Frame, modal: &AddSshModal, area: Rect) {
-    let popup = centered_rect(66, 13, area);
+    let popup = centered_rect(68, 13, area);
     f.render_widget(Clear, popup);
 
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_style(theme::border_active())
-        .title(" Add SSH Session ");
+    let block = theme::rounded_block_active().title(" Add SSH Session ");
     let inner = block.inner(popup);
     f.render_widget(block, popup);
 
@@ -1161,7 +1287,11 @@ fn render_add_ssh_modal(f: &mut Frame, modal: &AddSshModal, area: Rect) {
         ])
     };
 
-    let pwd_hint = if modal.show_password { "visible" } else { "hidden" };
+    let pwd_hint = if modal.show_password {
+        "visible"
+    } else {
+        "hidden"
+    };
     let lines = vec![
         Line::raw(""),
         render_field(0, "Label", &modal.label, false),
@@ -1183,16 +1313,13 @@ fn render_add_ssh_modal(f: &mut Frame, modal: &AddSshModal, area: Rect) {
 }
 
 fn render_notes_modal(f: &mut Frame, modal: &NotesModal, area: Rect) {
-    let popup = centered_rect(76, 18, area);
+    let popup = centered_rect(78, 18, area);
     f.render_widget(Clear, popup);
 
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_style(theme::border_active())
-        .title(format!(
-            " Notes: {}  ([Ctrl+S] Save • [Ctrl+E] Open in $EDITOR • [Esc] Cancel) ",
-            modal.project
-        ));
+    let block = theme::rounded_block_active().title(format!(
+        " Notes: {}  ([Ctrl+S] Save • [Ctrl+E] $EDITOR • [Esc] Cancel) ",
+        modal.project
+    ));
     let inner = block.inner(popup);
     f.render_widget(block, popup);
 
@@ -1219,7 +1346,7 @@ fn render_notes_modal(f: &mut Frame, modal: &NotesModal, area: Rect) {
 }
 
 fn render_confirm_stop_modal(f: &mut Frame, target: Option<&str>, area: Rect) {
-    let popup = centered_rect(54, 7, area);
+    let popup = centered_rect(58, 7, area);
     f.render_widget(Clear, popup);
 
     let msg = match target {
@@ -1227,8 +1354,9 @@ fn render_confirm_stop_modal(f: &mut Frame, target: Option<&str>, area: Rect) {
         None => "Stop ALL running Docker Compose projects and local servers?".to_string(),
     };
 
-    let block = Block::default()
+    let block = ratatui::widgets::Block::default()
         .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
         .border_style(Style::default().fg(Color::Red).add_modifier(Modifier::BOLD))
         .title(" Confirm Stop ");
     let inner = block.inner(popup);
@@ -1249,51 +1377,47 @@ fn render_confirm_stop_modal(f: &mut Frame, target: Option<&str>, area: Rect) {
 }
 
 fn render_help_modal(f: &mut Frame, scroll: u16, area: Rect) {
-    let popup = centered_rect(80, area.height.saturating_sub(4).min(28), area);
+    let popup = centered_rect(82, area.height.saturating_sub(4).min(28), area);
     f.render_widget(Clear, popup);
 
     let lines = vec![
         Line::from(Span::styled("PROJECT LIST", theme::accent())),
-        Line::raw("  ↑/↓ or j/k       Move selection  (mouse click & scroll also supported)"),
-        Line::raw("  Enter            Open Manage Project view  (or click selected row twice)"),
-        Line::raw("  /                Search projects by name, URL, or git remote (Esc clears)"),
-        Line::raw("  1 / 2 / 3 / 4    Filter: Favorites / All / Running / Docker  (Tab cycles)"),
+        Line::raw("  ↑/↓ or j/k       Move selection  (mouse click & scroll supported)"),
+        Line::raw("  Enter            Open Manage Project  (or click selected row twice)"),
+        Line::raw("  /                Search projects by name, URL, or git remote"),
+        Line::raw("  1 / 2 / 3 / 4    Filter: Favorites / All / Running / Docker (Tab)"),
         Line::raw("  a                Activate project (or Stop if already running)"),
         Line::raw("  X                Stop ALL running projects (with confirmation)"),
         Line::raw("  f                Toggle Favorite star"),
-        Line::raw("  i / b / t / n    Open IDE / Open Browser / Host Terminal / Project Notes"),
-        Line::raw("  l                Toggle Live Log Drawer  (c clears logs when open)"),
+        Line::raw("  i / b / t / n    Open IDE / Browser / Host Terminal / Project Notes"),
+        Line::raw("  l                Toggle Live Log Drawer (c clears logs when open)"),
         Line::raw("  s                Open Global Settings"),
         Line::raw("  r                Refresh projects and Docker/server status"),
         Line::raw("  q                Quit Orchestrator"),
         Line::raw(""),
         Line::from(Span::styled("MANAGE PROJECT", theme::accent())),
         Line::raw("  Esc / Backspace  Return to Project List"),
-        Line::raw("  1-5 or Tab       Switch tabs: Startup / IDE / Browser & URLs / Docker / SSH"),
+        Line::raw("  1-5 or Tab       Switch tabs: Startup / IDE / Browser / Docker / SSH"),
         Line::raw("  ↑/↓ or j/k       Select setting / service / URL / SSH session"),
-        Line::raw("  Space / Enter    Toggle checkbox, open picker, edit field, or connect"),
+        Line::raw("  Space / Enter    Toggle checkbox, pick option, edit, or connect"),
         Line::raw("  ← / →            Cycle IDE, Browser, or Chrome Profile quickly"),
-        Line::raw("  + / u            Add new URL (Browser tab) or Add SSH Session (SSH tab)"),
+        Line::raw("  + / u            Add URL (Browser tab) or Add SSH Session (SSH tab)"),
         Line::raw("  d                Delete selected URL or SSH session"),
         Line::raw("  o                Open selected URL in browser (Browser tab)"),
-        Line::raw("  c / Enter        Open Docker container shell or SSH session in new terminal"),
-        Line::raw("  w                Run Docker/WP-CLI command in selected service (Docker tab)"),
+        Line::raw("  c / Enter        Open container shell or SSH in new terminal window"),
+        Line::raw("  w                Run Docker/WP-CLI command in service (Docker tab)"),
         Line::raw("  T                Test selected SSH connection (SSH tab)"),
         Line::raw(""),
-        Line::from(Span::styled("GLOBAL SETTINGS (s) & NOTES (n)", theme::accent())),
-        Line::raw("  Settings saves immediately to ~/.config/orchestrator/settings.json"),
-        Line::raw("  (100% shared and compatible with the desktop version on main)"),
-        Line::raw("  Notes: Ctrl+S saves inline, Ctrl+E opens in your $EDITOR (vim/nano)"),
+        Line::from(Span::styled("SETTINGS (s) & NOTES (n)", theme::accent())),
+        Line::raw("  Settings auto-save to ~/.config/orchestrator/settings.json"),
+        Line::raw("  (100% shared with the desktop version on main)"),
+        Line::raw("  Notes: Ctrl+S saves inline, Ctrl+E opens in $EDITOR (vim/nano)"),
         Line::raw("  SSH Add Modal: Tab moves fields, Ctrl+R toggles password visibility"),
     ];
 
-    let p = Paragraph::new(lines)
-        .scroll((scroll, 0))
-        .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .border_style(theme::border_active())
-                .title(" Help & Keyboard Shortcuts  (↑/↓ scroll • [Esc/?/q] close) "),
-        );
+    let p = Paragraph::new(lines).scroll((scroll, 0)).block(
+        theme::rounded_block_active()
+            .title(" Help & Shortcuts  (↑/↓ scroll • [Esc/?/q] close) "),
+    );
     f.render_widget(p, popup);
 }
