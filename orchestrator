@@ -4,7 +4,6 @@ set -e
 APP_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 CONFIG_DIR="${HOME}/.config/orchestrator"
 SYMLINK_PATH="${HOME}/.local/bin/orchestrator"
-DESKTOP_PATH="${HOME}/.local/share/applications/orchestrator.desktop"
 BIN_PATH="${APP_DIR}/target/release/orchestrator"
 
 needs_rebuild() {
@@ -21,42 +20,18 @@ needs_rebuild() {
 
 build_binary() {
   if ! command -v cargo >/dev/null 2>&1; then
-    echo "Error: Rust/Cargo is required to build Orchestrator." >&2
+    echo "Error: Rust/Cargo is required to build Orchestrator TUI." >&2
     exit 1
   fi
-  echo "==> Building Pure Rust binary (cargo build --release)..."
+  echo "==> Building Orchestrator TUI (cargo build --release)..."
   (cd "${APP_DIR}" && cargo build --release)
   if [ -f "${BIN_PATH}" ]; then
     touch "${BIN_PATH}"
   fi
 }
 
-is_running() {
-  pgrep -f "${BIN_PATH}" >/dev/null 2>&1
-}
-
-stop_app() {
-  pkill -f "${BIN_PATH}" 2>/dev/null || true
-}
-
-launch_ui() {
-  if needs_rebuild; then
-    build_binary
-  fi
-
-  if [ "${1:-}" = "--scan-check" ]; then
-    exec "${BIN_PATH}" "$@"
-  fi
-
-  local launcher="nohup"
-  if command -v setsid >/dev/null 2>&1; then
-    launcher="setsid"
-  fi
-  (cd "${APP_DIR}" && $launcher "${BIN_PATH}" "$@" </dev/null >/dev/null 2>&1 &)
-}
-
 cmd_install() {
-  echo "==> Installing Pure Rust Orchestrator from ${APP_DIR}..."
+  echo "==> Installing Orchestrator TUI from ${APP_DIR}..."
   mkdir -p "${CONFIG_DIR}"
   build_binary
 
@@ -69,40 +44,21 @@ cmd_install() {
     echo 'export PATH="$HOME/.local/bin:$PATH"' >> "${HOME}/.bashrc"
   fi
 
-  echo "==> Creating desktop launcher at ${DESKTOP_PATH}..."
-  mkdir -p "$(dirname "${DESKTOP_PATH}")"
-  cat > "${DESKTOP_PATH}" <<EOF
-[Desktop Entry]
-Name=Orchestrator
-Comment=Native Ubuntu Project Switcher, Docker Compose & Dev Server Manager
-Exec=${APP_DIR}/orchestrator
-Icon=${APP_DIR}/assets/icon.png
-Terminal=false
-Type=Application
-Categories=Development;IDE;Utility;
-StartupWMClass=orchestrator
-EOF
-
-  echo "✓ Pure Rust Orchestrator installed! Launch it from your App Menu or by running 'orchestrator'."
+  echo "✓ Orchestrator TUI installed! Run 'orchestrator' in any terminal."
 }
 
 cmd_update() {
-  echo "==> Updating Orchestrator in ${APP_DIR}..."
+  echo "==> Updating Orchestrator TUI in ${APP_DIR}..."
   if [ -d "${APP_DIR}/.git" ]; then
     (cd "${APP_DIR}" && git pull)
   fi
-  stop_app
   build_binary
-  echo "✓ Orchestrator updated."
+  echo "✓ Orchestrator TUI updated."
 }
 
 cmd_uninstall() {
-  echo "==> Stopping Orchestrator..."
-  stop_app
-
-  echo "==> Removing symlink and desktop entry..."
+  echo "==> Removing CLI symlink..."
   rm -f "${SYMLINK_PATH}"
-  rm -f "${DESKTOP_PATH}"
 
   if [ "${1:-}" = "--purge" ]; then
     echo "==> Removing saved configuration at ${CONFIG_DIR}..."
@@ -111,40 +67,7 @@ cmd_uninstall() {
     echo "    (Saved configs kept in ${CONFIG_DIR}. Run 'orchestrator uninstall --purge' to delete configs too.)"
   fi
 
-  echo "✓ Orchestrator uninstalled."
-}
-
-cmd_status() {
-  if is_running; then
-    echo "Orchestrator app:    RUNNING (${BIN_PATH})"
-  else
-    echo "Orchestrator app:    STOPPED"
-  fi
-  if [ -x "${BIN_PATH}" ]; then
-    echo "Binary size:         $(du -h "${BIN_PATH}" | cut -f1)"
-  else
-    echo "Binary:              Not built yet"
-  fi
-  echo "Config directory:    ${CONFIG_DIR}"
-  echo "CLI symlink:         ${SYMLINK_PATH}"
-  echo "Desktop entry:       ${DESKTOP_PATH}"
-}
-
-cmd_help() {
-  cat <<EOF
-Orchestrator — 100% Pure Rust Project Switcher & Docker Manager
-
-Usage:
-  orchestrator                    Launch Orchestrator desktop app (auto-rebuilds if needed)
-  orchestrator --scan-check       Run fast project scan benchmark and print detected projects
-  orchestrator build              Force rebuild of the release Rust binary
-  orchestrator install            Build binary and install CLI symlink & Ubuntu desktop entry
-  orchestrator update             Pull latest git changes and rebuild binary
-  orchestrator stop               Stop running Orchestrator window
-  orchestrator status             Show running status, binary size, and paths
-  orchestrator uninstall          Remove CLI symlink & desktop shortcut (keeps ~/.config/orchestrator)
-  orchestrator uninstall --purge  Uninstall and also delete ~/.config/orchestrator
-EOF
+  echo "✓ Orchestrator TUI uninstalled."
 }
 
 case "${1:-}" in
@@ -163,21 +86,10 @@ case "${1:-}" in
     shift
     cmd_uninstall "$@"
     ;;
-  stop)
-    stop_app
-    echo "✓ Orchestrator stopped."
-    ;;
-  status)
-    cmd_status
-    ;;
-  help|--help|-h)
-    cmd_help
-    ;;
-  start|"")
-    shift 2>/dev/null || true
-    launch_ui "$@"
-    ;;
   *)
-    launch_ui "$@"
+    if needs_rebuild; then
+      build_binary
+    fi
+    exec "${BIN_PATH}" "$@"
     ;;
 esac

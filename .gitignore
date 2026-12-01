@@ -2,6 +2,9 @@
 Cargo.lock
 .idea/
 skills/
+node_modules/
+dist/
+tsconfig.tsbuildinfo
 server/prod-server.js
 src-tauri/target/
 *.swp

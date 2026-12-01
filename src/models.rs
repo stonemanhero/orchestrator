@@ -138,6 +138,7 @@ pub struct RunningServer {
 }
 
 #[derive(Debug, Clone)]
+#[allow(dead_code)]
 pub struct ProjectInfo {
     pub name: String,
     pub path: String,
@@ -223,6 +224,7 @@ pub const IDE_OPTIONS: &[IdeOptionInfo] = &[
 ];
 
 #[derive(Debug, Clone, Copy)]
+#[allow(dead_code)]
 pub struct BrowserOptionInfo {
     pub value: &'static str,
     pub label: &'static str,

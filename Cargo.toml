@@ -1,12 +1,12 @@
 [package]
 name = "orchestrator"
-version = "2.0.0"
+version = "2.0.0-tui"
 edition = "2021"
-description = "Fast native Pure Rust + GTK4/libadwaita Project Switcher, Docker Compose & Dev Environment Manager"
+description = "Fast Pure Rust Terminal UI (TUI) & CLI Project Switcher, Docker Compose & Dev Environment Manager"
 
 [dependencies]
-gtk4 = { version = "0.9", features = ["v4_14"] }
-libadwaita = { version = "0.7", features = ["v1_5"] }
+ratatui = "0.29"
+crossterm = "0.28"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 dirs = "5"

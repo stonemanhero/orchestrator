@@ -59,6 +59,7 @@ impl SharedState {
         (guard.logs_version, guard.logs.clone())
     }
 
+    #[allow(dead_code)]
     pub fn logs_version(&self) -> u64 {
         self.inner.lock().unwrap().logs_version
     }

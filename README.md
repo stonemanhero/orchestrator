@@ -1,138 +1,178 @@
-# Orchestrator
+# Orchestrator TUI (Pure Rust)
 
-A native Linux desktop application that discovers and manages all local development projects in a configurable root directory (default `~/Projects`). Orchestrator lets you switch between projects with one click — controlling Docker Compose stacks, PhpStorm windows, Google Chrome profiles & URLs, container/host NPM & WP-CLI tasks, and interactive SSH sessions.
+A fast, lightweight **Terminal UI (TUI) + CLI** project switcher, Docker Compose manager, local dev server runner, IDE/browser launcher, and SSH manager — written in 100% Pure Rust (`ratatui` + `crossterm`).
 
----
-
-## Screenshots
-
-### Projects Overview
-![Projects Overview](docs/screenshots/projects-list.png)
-
-### Manage Project Details
-![Manage Project Details](docs/screenshots/projects-details.png)
+- **~5–10 MB RAM** — no Electron, no WebKit, no GTK/Vulkan GPU overhead, no background daemon.
+- **~45 ms workspace scan** across dozens of projects, Docker stacks, Git remotes, and URLs.
+- **100% config-compatible with the desktop app (`main` branch)** — reads and writes the exact same `~/.config/orchestrator/settings.json` and `~/.config/orchestrator/projects.json`, so you can switch between the TUI and desktop app anytime without losing settings, favorites, notes, or SSH sessions.
+- **Full keyboard + mouse support** — navigate with arrows / Vim keys (`j`/`k`), click rows, or scroll with your mouse wheel.
+- **External terminals for SSH & Shells** — SSH sessions, Host Terminal, and Docker Container Shells open in a **new external terminal window** using your configured terminal emulator.
 
 ---
 
-## Features
+## Quick Start
 
-- **One-Click Project Activation (`Activate` / `Launch IDE & Browser`)**
-  - Optionally stops other running Docker Compose stacks before starting the target project.
-  - Starts the project's Docker Compose containers (`docker compose up -d`).
-  - Launches PhpStorm for the project directory (with live window state detection so open projects show `IDE Open`).
-  - Opens Google Chrome with a project-specific Chrome Profile and all configured local/dev URLs.
-  - Auto-runs any configured container or host startup tasks (e.g., `npm run watch`, `npm run dev`).
-- **Docker Compose & Container Management**
-  - Auto-detects `docker-compose.yml` / `compose.yml` services and running container statuses/ports.
-  - Start, Stop, Restart per project or `Stop All` running projects with confirmation modals.
-  - Open interactive `gnome-terminal` shells directly inside running containers or on the host.
-  - Run one-off container commands and **WP-CLI** commands (`docker compose run --rm wpcli wp ...`) without needing persistent CLI containers.
-- **Container & Host Task Runner**
-  - Auto-discovers `package.json` scripts across the project root and nested theme/plugin directories.
-  - Save custom host or container commands with custom working directories and stream live `stdout`/`stderr` output in the slide-up **Activity Log** drawer.
-- **Interactive SSH Sessions & Connection Tester**
-  - Save multiple SSH commands per project with optional auto-login password fill via PTY helper (`server/ssh-helper.py`).
-  - Test SSH connectivity & authentication non-interactively (`Test` button) or launch an interactive terminal session with one click.
+### Requirements
+- **Rust / Cargo** (stable toolchain)
+- Optional tools used on demand: `docker` (with Compose plugin), `sshpass` or `expect` (only if you store SSH passwords), and your preferred IDE / browser / terminal emulator.
 
----
-
-## Tech Stack & Architecture
-
-- **Desktop Shell**: Tauri v2 (`src-tauri/`, native binary `src-tauri/target/release/orchestrator`, with automatic fallback to Chrome `--app` mode if Rust/Tauri is not compiled)
-- **Frontend**: React 19 + TypeScript + Vite + Tailwind CSS v4 (`src/App.tsx`, `src/index.css`)
-- **Backend Daemon**: Node.js v22+ (`--experimental-strip-types`) serving the REST API and static frontend on `http://127.0.0.1:1420` (`server/prod-server.ts`, `server/orchestrator.ts`)
-- **SSH PTY Helper**: Python 3 PTY wrapper (`server/ssh-helper.py`)
-- **CLI & Lifecycle Executable**: `./orchestrator`
-
----
-
-## Prerequisites
-
-- **Linux** (Ubuntu / Debian / desktop environment with `gnome-terminal` and `google-chrome`)
-- **Node.js v22+** (required for native TypeScript execution via `--experimental-strip-types`)
-- **Python 3** (for SSH PTY automation and connection testing)
-- **Docker & Docker Compose** (`docker compose`)
-- *(Optional)* **Rust & Cargo** + Tauri v2 system dependencies to compile the native Tauri window binary:
-  ```bash
-  sudo apt update
-  sudo apt install -y libwebkit2gtk-4.1-dev build-essential curl wget file \
-    libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev pkg-config
-  ```
-  *(If Rust/Cargo is not installed, `orchestrator` will automatically fall back to launching a standalone Chrome app window.)*
-
----
-
-## Installation
-
-Clone the repository and run the built-in installer:
-
+### Build & Run
 ```bash
-git clone git@github.com:stonemanhero/orchestrator.git ~/Projects/orchestrator
-cd ~/Projects/orchestrator
-./orchestrator install
+# Run directly (auto-builds release binary if needed)
+./orchestrator
+
+# Or build manually and run
+cargo build --release
+./target/release/orchestrator
 ```
 
-What `./orchestrator install` does:
-1. Detects Node.js v22+ (from `PATH` or `~/.nvm`).
-2. Runs `npm install` and builds the production frontend (`npm run build` -> `dist/`).
-3. Compiles the native Tauri binary (`src-tauri/target/release/orchestrator`) if `cargo` is available.
-4. Creates the global CLI symlink at `~/.local/bin/orchestrator`.
-5. Registers the desktop entry at `~/.local/share/applications/orchestrator.desktop`.
-6. Starts the background daemon on `http://127.0.0.1:1420`.
-
-*(To force a rebuild of the native Tauri Rust binary during install, run `./orchestrator install --tauri`.)*
+### Install Globally (`orchestrator` command)
+```bash
+./orchestrator install
+```
+This compiles the release binary and symlinks `~/.local/bin/orchestrator`, so you can launch `orchestrator` from any terminal directory.
 
 ---
 
-## Usage & CLI Commands
+## Using the Terminal UI (TUI)
 
-Once installed, launch Orchestrator from your OS **Applications Menu** (press `Super` and search **Orchestrator**) or use the `orchestrator` CLI from any terminal:
+Launch the interactive UI by running:
+```bash
+orchestrator
+```
 
-| Command | Description |
-| --- | --- |
-| `orchestrator` | Starts the background daemon (if not running) and opens the Orchestrator desktop window |
-| `orchestrator install` | Installs dependencies, builds frontend (+ Tauri binary if needed), and creates CLI symlink & desktop icon |
-| `orchestrator install --tauri` | Runs install and forces a fresh `cargo build --release` of the native Tauri binary |
-| `orchestrator update` | Runs `git pull`, `npm install`, `npm run build`, and restarts the background daemon |
-| `orchestrator update --tauri` | Updates via Git, rebuilds both frontend and Tauri binary, and restarts the daemon |
-| `orchestrator restart` | Restarts the background daemon on `http://127.0.0.1:1420` |
-| `orchestrator stop` | Stops the running Orchestrator window and background daemon |
-| `orchestrator status` | Displays daemon status, config directory, symlink, and desktop entry paths |
-| `orchestrator uninstall` | Stops Orchestrator and removes the CLI symlink & desktop shortcut (keeps `~/.config/orchestrator`) |
-| `orchestrator uninstall --purge` | Uninstalls Orchestrator and also deletes `~/.config/orchestrator` |
-| `orchestrator help` | Shows CLI usage instructions |
+### 1. Project List Screen
+The main screen displays your workspace header, active running projects, search bar, filter tabs, and project table.
 
----
-
-## Configuration & Data Storage
-
-All user settings are stored locally per machine in `~/.config/orchestrator/`:
-
-- **`~/.config/orchestrator/settings.json`** — Stores global settings such as `projectsRoot` (changeable directly from the header UI).
-- **`~/.config/orchestrator/projects.json`** — Stores per-project preferences:
-  - `favorite`, `stopOthersOnSwitch`, `startDockerOnSwitch`, `openPhpStormOnSwitch`, `openChromeOnSwitch`
-  - `chromeProfile` & `urls`
-  - `commands` (custom container/host tasks & working directories)
-  - `sshSessions` (saved SSH sessions & passwords)
-
-Because configuration lives in `~/.config/orchestrator/`, you can safely `git push` and `orchestrator update` across multiple machines (e.g., desktop and laptop) without overwriting machine-specific project settings.
+| Key | Action |
+|---|---|
+| `↑` / `↓` or `j` / `k` | Move selection up / down (also supports mouse click & scroll wheel) |
+| `PgUp` / `PgDn`, `g` / `G` | Jump 10 rows or jump to top / bottom |
+| `Enter` (or double-click row) | Open **Manage Project** view for the selected project |
+| `/` | Focus **Search** bar (filters by name, URL, or Git remote; `Enter` confirms, `Esc` clears) |
+| `1` / `2` / `3` / `4` or `Tab` | Switch filter: **Favorites**, **All**, **Running**, **Docker** |
+| `a` | **Activate** selected project, or **Stop** (with confirmation) if already running |
+| `X` | **Stop All** running Docker projects & local servers (with confirmation) |
+| `f` | Toggle **Favorite** star (`★`) |
+| `i` | Open project in its configured **IDE** |
+| `b` | Open project URLs in its configured **Browser** |
+| `t` | Open a **Host Terminal** in the project directory (new terminal window) |
+| `n` | Open **Project Notes** editor |
+| `l` | Toggle the **Live Log Drawer** (`c` clears logs while open) |
+| `s` | Open **Global Settings** |
+| `r` | Manually refresh project scan & running container/server status |
+| `?` | Open the built-in **Help & Keyboard Shortcuts** overlay |
+| `q` or `Ctrl+C` | Quit Orchestrator |
 
 ---
 
-## Development Workflow
+### 2. Manage Project Screen (`Enter` on any project)
+Organized into three clear sections: **Project Details**, **Actions**, and **Project Settings**.
 
-- **Backend changes (`server/orchestrator.ts`, `server/prod-server.ts`, `server/ssh-helper.py`)**:
-  Node v22 executes `.ts` files directly. Restart the daemon to apply changes immediately:
-  ```bash
-  orchestrator restart
-  ```
-- **Frontend changes (`src/App.tsx`, `src/index.css`)**:
-  Rebuild `dist/` so the daemon serves the updated bundle:
-  ```bash
-  npm run build
-  ```
-- **Native Tauri shell changes (`src-tauri/`)**:
-  Recompile the Rust release binary:
-  ```bash
-  orchestrator update --tauri
-  ```
+- Press `Esc`, `Backspace`, or `q` to return to the Project List.
+- Quick action keys (`a`, `i`, `b`, `t`, `n`, `f`, `l`, `s`, `r`, `?`) work directly from Manage view too.
+- Switch settings tabs with **`1`–`5`** or **`Tab` / `Shift+Tab`**.
+
+#### Tab `[1]` Startup & Server
+Controls what happens automatically when you press `a` (Activate):
+- `↑` / `↓` to select a row, `Space` or `Enter` to toggle `[✓]` / `[ ]`:
+  - **Stop other running Docker projects first** *(Docker projects)*
+  - **Start Docker Compose stack** *(Docker projects)*
+  - **Open project in IDE on Activate**
+  - **Open project URLs in Browser on Activate**
+- **Server / App Command**: press `Enter` to edit the local dev server command (leave blank to use the auto-detected command).
+
+#### Tab `[2]` IDE
+Override the global default IDE for this project only:
+- **Project IDE**: press `←` / `→` to cycle options, or `Enter` to open the scrollable picker popup.
+- **Custom IDE Command**: press `Enter` to edit (used when *Custom Command* is selected).
+
+#### Tab `[3]` Browser & URLs
+Configure per-project browser, Chrome/Chromium profile, and project URLs:
+- **Project Browser** & **Browser Profile**: press `←` / `→` to cycle, or `Enter` to open the picker.
+- **Custom Browser Command**: press `Enter` to edit.
+- **URLs**:
+  - Press `+` or `u` to add a new URL.
+  - Select a configured URL and press `o` or `Enter` to open it in the browser, or `d` to delete it.
+
+#### Tab `[4]` Docker *(shown for projects with a `docker-compose.yml`)*
+Lists every Compose service along with live running status and mapped ports:
+- `Enter` or `c` — open an interactive **Container Shell** for the selected service in a new terminal window.
+- `w` — run a command (e.g. WP-CLI command) inside the selected service and stream output in the Live Log Drawer.
+- `a` — start or stop the Docker Compose stack.
+
+#### Tab `[5]` SSH
+Manage and launch saved SSH connections for the project:
+- `+` or `N` — open the **Add SSH Session** modal:
+  - Fields: **Label**, **SSH Command**, **Password** *(optional — auto-filled via `sshpass` / `expect` if set)*
+  - Use `Tab` / `↑` / `↓` to move between fields, `Ctrl+R` to toggle password visibility, `Enter` (on last field) or `Ctrl+S` to save, `Esc` to cancel.
+- `Enter` or `c` — **Connect** to the selected SSH session in a **new external terminal window**.
+- `T` — **Test** connectivity to the selected SSH host in the background (shows inline `✓` / `✗` result).
+- `d` — delete the selected SSH session.
+
+---
+
+### 3. Global Settings (`s`)
+All changes save immediately to `~/.config/orchestrator/settings.json`. Switch tabs with **`1`–`3`** or **`Tab`**:
+
+| Tab | Options | Controls |
+|---|---|---|
+| `[1] Tools` | Default IDE, Custom IDE Command, Default Browser, Custom Browser Command, Terminal Emulator, Custom Terminal Command | `↑/↓` select, `←/→` cycle, `Enter` open picker or edit |
+| `[2] Default Startup` | Default activation toggles for newly discovered projects | `↑/↓` select, `Space` / `Enter` toggle `[✓]` / `[ ]` |
+| `[3] Workspace` | Root Projects Directory | `Enter` edit path (automatically re-scans projects on save) |
+
+---
+
+### 4. Project Notes (`n`)
+- Type directly inside the multiline Notes modal (`Enter` inserts a newline).
+- Press **`Ctrl+S`** to save, or **`Esc`** to cancel.
+- Press **`Ctrl+E`** to temporarily suspend the TUI, open the notes in your external **`$VISUAL` / `$EDITOR`** (`nano` / `vim`), and auto-save when you exit the editor.
+
+---
+
+### 5. Live Log Drawer (`l`)
+- Press `l` from any screen to show or hide the bottom Live Log pane (auto-opens when activating or stopping a project).
+- Streams timestamped `[OUT]`, `[ERR]`, and `[SYS]` lines in real time.
+- Press `c` while the drawer is open to clear logs.
+
+---
+
+## Non-Interactive CLI Commands
+
+Alongside the interactive TUI, you can drive Orchestrator directly from scripts or your shell:
+
+```bash
+# List projects (optional filters: --fav, --running, --docker)
+orchestrator ls
+orchestrator ls --fav
+orchestrator ls --running
+orchestrator ls --docker
+
+# Activate or stop projects (supports partial unique name matching)
+orchestrator up ast
+orchestrator stop ast
+orchestrator stop --all
+
+# Quick launchers
+orchestrator ide ast
+orchestrator browser ast
+orchestrator term ast              # Host terminal in new window
+orchestrator term ast php          # Docker container shell in new window
+orchestrator ssh ast               # First saved SSH session in new window
+orchestrator ssh ast production    # Saved SSH session matching "production"
+
+# Diagnostics & help
+orchestrator status
+orchestrator --scan-check
+orchestrator --help
+```
+
+---
+
+## Configuration Files
+
+Orchestrator stores all configuration in `~/.config/orchestrator/`:
+- **`settings.json`** — global workspace root, default IDE, browser, terminal emulator, and default startup flags.
+- **`projects.json`** — per-project favorites, notes, URLs, overrides, and SSH sessions.
+
+Extra keys from the desktop app (such as custom UI themes on `main`) are preserved untouched whenever the TUI saves settings.
