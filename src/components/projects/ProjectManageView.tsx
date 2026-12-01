@@ -8,6 +8,7 @@ import {
   FolderOpen,
   GitBranch,
   Globe,
+  Info,
   KeyRound,
   Play,
   RefreshCw,
@@ -282,6 +283,15 @@ export function ProjectManageView({
   return (
     <div className="flex-1 overflow-y-auto p-4 sm:p-6">
       <div className="w-full space-y-4">
+        {/* Section Divider: Project Details */}
+        <div className="pb-1 flex items-center gap-3">
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-th-text-muted shrink-0">
+            <Info className="w-3.5 h-3.5 text-th-highlight" />
+            <span>Project Details</span>
+          </div>
+          <div className="flex-1 h-px bg-th-border" />
+        </div>
+
         {/* SECTION 1: Project Overview Header Card */}
         <div className="bg-th-bg-panel border border-th-border rounded-xl overflow-hidden">
           <div className="px-5 py-4 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
@@ -441,12 +451,18 @@ export function ProjectManageView({
           </div>
         </div>
 
+        {/* Section Divider: Actions */}
+        <div className="pt-4 pb-1 flex items-center gap-3">
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-th-text-muted shrink-0">
+            <Zap className="w-3.5 h-3.5 text-th-highlight" />
+            <span>Actions</span>
+          </div>
+          <div className="flex-1 h-px bg-th-border" />
+        </div>
+
         {/* SECTION 2: Dedicated Quick Actions Bar */}
         <div className="bg-th-bg-panel border border-th-border rounded-xl px-5 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-th-text-muted mr-1">
-              Actions
-            </span>
 
             {selectedProject.isRunning ? (
               <button
@@ -630,8 +646,8 @@ export function ProjectManageView({
           </div>
         </div>
 
-        {/* Visual Divider between Actions and Project Settings */}
-        <div className="pt-5 pb-1 flex items-center gap-3">
+        {/* Section Divider: Project Settings */}
+        <div className="pt-4 pb-1 flex items-center gap-3">
           <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-th-text-muted shrink-0">
             <SlidersHorizontal className="w-3.5 h-3.5 text-th-highlight" />
             <span>Project Settings</span>
