@@ -113,7 +113,7 @@ TUI QUICK KEYS:
   a             Activate / Stop        f             Toggle favorite
   i / b / t     Open IDE / Browser / Terminal        n             Project Notes
   s             Global Settings        l             Toggle Live Log Drawer
-  r             Refresh scan           ?             Full Help Overlay
+  r             Refresh scan           h / ?         Full Help Overlay
   q             Quit"#,
         env!("CARGO_PKG_VERSION")
     );

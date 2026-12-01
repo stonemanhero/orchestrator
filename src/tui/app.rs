@@ -843,7 +843,7 @@ impl App {
 
         match key.code {
             KeyCode::Char('q') => return LoopAction::Quit,
-            KeyCode::Char('?') => {
+            KeyCode::Char('h') | KeyCode::Char('?') => {
                 self.overlay = Overlay::Help { scroll: 0 };
             }
             KeyCode::Char('/') => {
@@ -1018,7 +1018,7 @@ impl App {
                 self.screen = Screen::List;
                 return LoopAction::None;
             }
-            KeyCode::Char('?') => {
+            KeyCode::Char('h') | KeyCode::Char('?') => {
                 self.overlay = Overlay::Help { scroll: 0 };
                 return LoopAction::None;
             }
@@ -1515,7 +1515,7 @@ impl App {
 
     fn handle_help_key(&mut self, key: KeyEvent, scroll: u16) -> LoopAction {
         match key.code {
-            KeyCode::Esc | KeyCode::Char('?') | KeyCode::Char('q') => {
+            KeyCode::Esc | KeyCode::Char('h') | KeyCode::Char('?') | KeyCode::Char('q') => {
                 self.overlay = Overlay::None;
             }
             KeyCode::Down | KeyCode::Char('j') => {

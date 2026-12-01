@@ -61,7 +61,7 @@ The main screen displays your workspace header, active running projects, search 
 | `l` | Toggle the **Live Log Drawer** (`c` clears logs while open) |
 | `s` | Open **Global Settings** |
 | `r` | Manually refresh project scan & running container/server status |
-| `?` | Open the built-in **Help & Keyboard Shortcuts** overlay |
+| `h` / `?` | Open the built-in **Help & Keyboard Shortcuts** overlay |
 | `q` or `Ctrl+C` | Quit Orchestrator |
 
 ---
@@ -70,7 +70,7 @@ The main screen displays your workspace header, active running projects, search 
 Organized into three clear sections: **Project Details**, **Actions**, and **Project Settings**.
 
 - Press `Esc`, `Backspace`, or `q` to return to the Project List.
-- Quick action keys (`a`, `i`, `b`, `t`, `n`, `f`, `l`, `s`, `r`, `?`) work directly from Manage view too.
+- Quick action keys (`a`, `i`, `b`, `t`, `n`, `f`, `l`, `s`, `r`, `h`/`?`) work directly from Manage view too.
 - Switch settings tabs with **`1`–`5`** or **`Tab` / `Shift+Tab`**.
 
 #### Tab `[1]` Startup & Server
