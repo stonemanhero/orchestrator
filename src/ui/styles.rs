@@ -113,8 +113,20 @@ pub const ADWAITA_CSS: &str = r#"
     padding: 13px 15px;
 }
 
-.ssh-card {
+.ssh-row {
     padding: 13px 16px;
+}
+
+.ssh-empty-row {
+    padding: 16px 18px;
+}
+
+.ssh-icon-tile {
+    min-width: 38px;
+    min-height: 38px;
+    border-radius: 9px;
+    border: 1px solid alpha(@window_fg_color, 0.12);
+    background-color: alpha(@window_fg_color, 0.05);
 }
 
 .status-pill {

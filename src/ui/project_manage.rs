@@ -1204,31 +1204,87 @@ fn build_docker_tab(panel: &gtk4::Box, ctrl: &Rc<AppController>, proj: &ProjectI
 }
 
 fn build_ssh_tab(panel: &gtk4::Box, ctrl: &Rc<AppController>, proj: &ProjectInfo) {
-    let title = gtk4::Label::new(Some("Saved SSH Sessions"));
-    title.set_halign(gtk4::Align::Start);
-    title.set_xalign(0.0);
-    title.add_css_class("heading");
-    panel.append(&title);
-
     let sessions = proj.config.ssh_sessions.clone().unwrap_or_default();
 
+    // =========================================================================
+    // 1. SAVED SSH SESSIONS GROUP
+    // =========================================================================
+    let saved_group = adw::PreferencesGroup::builder()
+        .title("Saved SSH Sessions")
+        .description("Quick-connect terminals and saved credentials for this project")
+        .build();
+
     if sessions.is_empty() {
-        let empty = gtk4::Label::new(Some("No SSH sessions configured for this project yet."));
-        empty.set_halign(gtk4::Align::Start);
-        empty.set_xalign(0.0);
-        empty.add_css_class("subtitle-small");
-        panel.append(&empty);
+        let empty_box = gtk4::Box::new(gtk4::Orientation::Horizontal, 14);
+        empty_box.add_css_class("ssh-empty-row");
+
+        let icon_tile = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+        icon_tile.set_size_request(38, 38);
+        icon_tile.set_halign(gtk4::Align::Center);
+        icon_tile.set_valign(gtk4::Align::Center);
+        icon_tile.add_css_class("ssh-icon-tile");
+        let icon = gtk4::Image::from_icon_name("network-server-symbolic");
+        icon.set_pixel_size(18);
+        icon.set_halign(gtk4::Align::Center);
+        icon.set_valign(gtk4::Align::Center);
+        icon.set_margin_start(10);
+        icon.set_margin_end(10);
+        icon_tile.append(&icon);
+        empty_box.append(&icon_tile);
+
+        let text_col = gtk4::Box::new(gtk4::Orientation::Vertical, 3);
+        text_col.set_valign(gtk4::Align::Center);
+        text_col.set_hexpand(true);
+
+        let empty_title = gtk4::Label::new(Some("No SSH sessions configured yet"));
+        empty_title.set_halign(gtk4::Align::Start);
+        empty_title.set_xalign(0.0);
+        empty_title.add_css_class("heading");
+        text_col.append(&empty_title);
+
+        let empty_sub = gtk4::Label::new(Some(
+            "Add a production, staging, or bastion server below to test connectivity or connect with one click.",
+        ));
+        empty_sub.set_halign(gtk4::Align::Start);
+        empty_sub.set_xalign(0.0);
+        empty_sub.set_wrap(true);
+        empty_sub.add_css_class("subtitle-small");
+        text_col.append(&empty_sub);
+
+        empty_box.append(&text_col);
+
+        let empty_row = adw::PreferencesRow::builder()
+            .activatable(false)
+            .selectable(false)
+            .child(&empty_box)
+            .build();
+        saved_group.add(&empty_row);
     } else {
         for sess in &sessions {
-            let card = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
-            card.add_css_class("card");
-            card.add_css_class("ssh-card");
+            let row_body = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
+            row_body.add_css_class("ssh-row");
 
-            let top = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
-            let info = gtk4::Box::new(gtk4::Orientation::Vertical, 3);
+            let top = gtk4::Box::new(gtk4::Orientation::Horizontal, 12);
+
+            let icon_tile = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+            icon_tile.set_size_request(38, 38);
+            icon_tile.set_halign(gtk4::Align::Center);
+            icon_tile.set_valign(gtk4::Align::Center);
+            icon_tile.add_css_class("ssh-icon-tile");
+            let icon = gtk4::Image::from_icon_name("network-server-symbolic");
+            icon.set_pixel_size(18);
+            icon.set_halign(gtk4::Align::Center);
+            icon.set_valign(gtk4::Align::Center);
+            icon.set_margin_start(10);
+            icon.set_margin_end(10);
+            icon_tile.append(&icon);
+            top.append(&icon_tile);
+
+            let info = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
             info.set_hexpand(true);
             info.set_valign(gtk4::Align::Center);
 
+            let title_line = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
             let name = sess
                 .label
                 .as_deref()
@@ -1238,17 +1294,34 @@ fn build_ssh_tab(panel: &gtk4::Box, ctrl: &Rc<AppController>, proj: &ProjectInfo
             name_lbl.set_halign(gtk4::Align::Start);
             name_lbl.set_xalign(0.0);
             name_lbl.add_css_class("heading");
+            title_line.append(&name_lbl);
+
+            if sess
+                .password
+                .as_deref()
+                .map(|p| !p.is_empty())
+                .unwrap_or(false)
+            {
+                let pwd_pill = gtk4::Label::new(Some("Password saved"));
+                pwd_pill.set_valign(gtk4::Align::Center);
+                pwd_pill.add_css_class("status-pill");
+                title_line.append(&pwd_pill);
+            }
+            info.append(&title_line);
 
             let cmd_lbl = gtk4::Label::new(Some(&sess.command));
             cmd_lbl.set_halign(gtk4::Align::Start);
             cmd_lbl.set_xalign(0.0);
             cmd_lbl.set_selectable(true);
+            cmd_lbl.set_wrap(true);
             cmd_lbl.add_css_class("monospace");
             cmd_lbl.add_css_class("subtitle-small");
-
-            info.append(&name_lbl);
             info.append(&cmd_lbl);
+
             top.append(&info);
+
+            let btn_box = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+            btn_box.set_valign(gtk4::Align::Center);
 
             let test_status = ctrl.ssh_test_status(&sess.id);
             let is_testing = test_status.as_ref().map(|(t, _, _)| *t).unwrap_or(false);
@@ -1268,7 +1341,7 @@ fn build_ssh_tab(panel: &gtk4::Box, ctrl: &Rc<AppController>, proj: &ProjectInfo
                 let s = sess.clone();
                 test_btn.connect_clicked(move |_| c.test_ssh(&pname, &s.id, &s));
             }
-            top.append(&test_btn);
+            btn_box.append(&test_btn);
 
             let conn_key = format!("ssh:{}:{}", proj.name, sess.id);
             let conn_btn = make_bar_button(
@@ -1285,7 +1358,7 @@ fn build_ssh_tab(panel: &gtk4::Box, ctrl: &Rc<AppController>, proj: &ProjectInfo
                 let s = sess.clone();
                 conn_btn.connect_clicked(move |_| c.open_ssh(&pname, &s, &conn_key));
             }
-            top.append(&conn_btn);
+            btn_box.append(&conn_btn);
 
             let del_btn = gtk4::Button::from_icon_name("user-trash-symbolic");
             del_btn.set_valign(gtk4::Align::Center);
@@ -1309,9 +1382,10 @@ fn build_ssh_tab(panel: &gtk4::Box, ctrl: &Rc<AppController>, proj: &ProjectInfo
                     );
                 });
             }
-            top.append(&del_btn);
+            btn_box.append(&del_btn);
 
-            card.append(&top);
+            top.append(&btn_box);
+            row_body.append(&top);
 
             if let Some((testing, ok_opt, msg_opt)) = test_status {
                 if !testing {
@@ -1323,6 +1397,7 @@ fn build_ssh_tab(panel: &gtk4::Box, ctrl: &Rc<AppController>, proj: &ProjectInfo
                         )));
                         res.set_halign(gtk4::Align::Start);
                         res.set_xalign(0.0);
+                        res.set_margin_start(50);
                         res.set_wrap(true);
                         res.add_css_class("status-pill");
                         res.add_css_class(if ok {
@@ -1330,61 +1405,63 @@ fn build_ssh_tab(panel: &gtk4::Box, ctrl: &Rc<AppController>, proj: &ProjectInfo
                         } else {
                             "status-pill-warn"
                         });
-                        card.append(&res);
+                        row_body.append(&res);
                     }
                 }
             }
 
-            panel.append(&card);
+            let pref_row = adw::PreferencesRow::builder()
+                .activatable(false)
+                .selectable(false)
+                .child(&row_body)
+                .build();
+            saved_group.add(&pref_row);
         }
     }
 
-    // Add new SSH session card (uses native GTK4 PasswordEntry with built-in reveal toggle!)
-    let add_card = gtk4::Box::new(gtk4::Orientation::Vertical, 12);
-    add_card.add_css_class("card");
-    add_card.add_css_class("tab-panel");
+    panel.append(&saved_group);
 
-    let add_lbl = gtk4::Label::new(Some("Add SSH Session"));
-    add_lbl.set_halign(gtk4::Align::Start);
-    add_lbl.set_xalign(0.0);
-    add_lbl.add_css_class("heading");
-    add_card.append(&add_lbl);
+    // =========================================================================
+    // 2. ADD SSH SESSION GROUP (Native libadwaita EntryRow + PasswordEntryRow)
+    // =========================================================================
+    let add_group = adw::PreferencesGroup::builder()
+        .title("Add SSH Session")
+        .description("Save a host command to launch in your terminal with one click")
+        .build();
 
-    let form = gtk4::Grid::new();
-    form.set_column_homogeneous(true);
-    form.set_column_spacing(10);
-    form.set_row_spacing(10);
+    let lbl_row = adw::EntryRow::builder()
+        .title("Session Label (e.g. Production, Staging)")
+        .build();
 
-    let lbl_entry = gtk4::Entry::new();
-    lbl_entry.set_placeholder_text(Some("Label (e.g. Production, Staging)"));
-    lbl_entry.set_hexpand(true);
+    let cmd_row = adw::EntryRow::builder()
+        .title("SSH Command (e.g. ssh user@server.com -p 22)")
+        .build();
+    cmd_row.add_css_class("monospace");
 
-    let cmd_entry = gtk4::Entry::new();
-    cmd_entry.set_placeholder_text(Some("SSH Command (e.g. ssh user@server.com -p 22)"));
-    cmd_entry.add_css_class("monospace");
-    cmd_entry.set_hexpand(true);
+    let pass_row = adw::PasswordEntryRow::builder()
+        .title("Password (optional — auto-filled via sshpass / expect)")
+        .build();
 
-    let pass_entry = gtk4::PasswordEntry::new();
-    pass_entry.set_placeholder_text(Some("Password (optional)"));
-    pass_entry.set_show_peek_icon(true);
-    pass_entry.set_hexpand(true);
+    add_group.add(&lbl_row);
+    add_group.add(&cmd_row);
+    add_group.add(&pass_row);
+    panel.append(&add_group);
 
-    let add_btn = gtk4::Button::with_label("Add SSH Session");
-    add_btn.add_css_class("suggested-action");
-    add_btn.add_css_class("manage-action-btn");
-    {
+    let submit_action = {
         let c = ctrl.clone();
         let pname = proj.name.clone();
-        let le = lbl_entry.clone();
-        let ce = cmd_entry.clone();
-        let pe = pass_entry.clone();
-        add_btn.connect_clicked(move |_| {
-            let cmd = ce.text().trim().to_string();
+        let lr = lbl_row.clone();
+        let cr = cmd_row.clone();
+        let pr = pass_row.clone();
+        Rc::new(move || {
+            let cmd = cr.text().trim().to_string();
             if cmd.is_empty() {
+                c.show_toast("Please enter an SSH command (e.g. ssh user@host)");
+                cr.grab_focus();
                 return;
             }
-            let lbl = le.text().trim().to_string();
-            let pwd = pe.text().to_string();
+            let lbl = lr.text().trim().to_string();
+            let pwd = pr.text().to_string();
             let new_sess = SshSessionConfig {
                 id: format!("ssh-{}", chrono::Utc::now().timestamp_millis()),
                 label: if lbl.is_empty() { None } else { Some(lbl) },
@@ -1399,13 +1476,44 @@ fn build_ssh_tab(panel: &gtk4::Box, ctrl: &Rc<AppController>, proj: &ProjectInfo
                 },
                 Some("Added SSH session"),
             );
-        });
+        })
+    };
+
+    // Allow pressing Enter in any field to add the session
+    {
+        let submit = submit_action.clone();
+        lbl_row.connect_entry_activated(move |_| submit());
+    }
+    {
+        let submit = submit_action.clone();
+        cmd_row.connect_entry_activated(move |_| submit());
+    }
+    {
+        let submit = submit_action.clone();
+        pass_row.connect_entry_activated(move |_| submit());
     }
 
-    form.attach(&lbl_entry, 0, 0, 1, 1);
-    form.attach(&cmd_entry, 1, 0, 1, 1);
-    form.attach(&pass_entry, 0, 1, 1, 1);
-    form.attach(&add_btn, 1, 1, 1, 1);
-    add_card.append(&form);
-    panel.append(&add_card);
+    // Compact left-aligned footer row directly below the form group
+    let action_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 12);
+
+    let add_btn = make_bar_button(
+        "list-add-symbolic",
+        "Add SSH Session",
+        false,
+        Some("suggested-action"),
+        false,
+    );
+    add_btn.set_halign(gtk4::Align::Start);
+    {
+        let submit = submit_action.clone();
+        add_btn.connect_clicked(move |_| submit());
+    }
+    action_row.append(&add_btn);
+
+    let hint_lbl = gtk4::Label::new(Some("Press Enter in any field or click Add"));
+    hint_lbl.set_valign(gtk4::Align::Center);
+    hint_lbl.add_css_class("subtitle-small");
+    action_row.append(&hint_lbl);
+
+    panel.append(&action_row);
 }
