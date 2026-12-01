@@ -689,7 +689,7 @@ fn build_startup_tab(
             proj.detected_server_command
         )
     } else {
-        "Optional command launched on Activate (e.g. npm run dev, cargo run, python3 -m http.server 8000)".to_string()
+        "Optional command launched on Activate".to_string()
     };
 
     let srv_group = adw::PreferencesGroup::builder()
@@ -776,7 +776,7 @@ fn build_ide_tab(
     combo.set_selected(selected_idx);
 
     let custom_row = adw::EntryRow::builder()
-        .title("Custom IDE Command (when Custom is selected)")
+        .title("Custom IDE Command")
         .text(proj.config.ide_custom_command.as_deref().unwrap_or(""))
         .build();
     custom_row.add_css_class("monospace");
@@ -848,7 +848,7 @@ fn build_browser_tab(
     browser_row.set_selected(b_idx);
 
     let custom_row = adw::EntryRow::builder()
-        .title("Custom Browser Command (when Custom is selected)")
+        .title("Custom Browser Command")
         .text(proj.config.browser_custom_command.as_deref().unwrap_or(""))
         .build();
     custom_row.add_css_class("monospace");
@@ -1110,7 +1110,7 @@ fn build_docker_tab(panel: &gtk4::Box, ctrl: &Rc<AppController>, proj: &ProjectI
             let wp_entry = gtk4::Entry::new();
             wp_entry.set_hexpand(true);
             wp_entry.add_css_class("monospace");
-            wp_entry.set_placeholder_text(Some("plugin list, cache flush, user list..."));
+            wp_entry.set_placeholder_text(Some("WP-CLI command"));
             wp_entry.set_text("plugin list");
 
             let cmd_key = format!("docker-cmd:{}:{svc}", proj.name);
@@ -1430,16 +1430,16 @@ fn build_ssh_tab(panel: &gtk4::Box, ctrl: &Rc<AppController>, proj: &ProjectInfo
         .build();
 
     let lbl_row = adw::EntryRow::builder()
-        .title("Session Label (e.g. Production, Staging)")
+        .title("Label")
         .build();
 
     let cmd_row = adw::EntryRow::builder()
-        .title("SSH Command (e.g. ssh user@server.com -p 22)")
+        .title("SSH Command")
         .build();
     cmd_row.add_css_class("monospace");
 
     let pass_row = adw::PasswordEntryRow::builder()
-        .title("Password (optional — auto-filled via sshpass / expect)")
+        .title("Password")
         .build();
 
     add_group.add(&lbl_row);
@@ -1456,7 +1456,7 @@ fn build_ssh_tab(panel: &gtk4::Box, ctrl: &Rc<AppController>, proj: &ProjectInfo
         Rc::new(move || {
             let cmd = cr.text().trim().to_string();
             if cmd.is_empty() {
-                c.show_toast("Please enter an SSH command (e.g. ssh user@host)");
+                c.show_toast("Please enter an SSH command");
                 cr.grab_focus();
                 return;
             }

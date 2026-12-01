@@ -285,7 +285,7 @@ impl AppController {
         toolbar_box.add_css_class("toolbar-bar");
 
         let search_entry = gtk4::SearchEntry::new();
-        search_entry.set_placeholder_text(Some("Search projects by name, URL, or git remote..."));
+        search_entry.set_placeholder_text(Some("Search projects..."));
         search_entry.set_hexpand(true);
         search_entry.set_valign(gtk4::Align::Center);
         {

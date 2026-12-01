@@ -188,7 +188,7 @@ pub fn show_settings_dialog<F: Fn(AppSettings) + 'static>(
         .unwrap_or(0) as u32;
     ide_row.set_selected(ide_idx);
     let ide_custom_row = adw::EntryRow::builder()
-        .title("Custom IDE Command (when Custom is selected)")
+        .title("Custom IDE Command")
         .text(&current.ide_custom_command)
         .build();
     ide_group.add(&ide_row);
@@ -211,7 +211,7 @@ pub fn show_settings_dialog<F: Fn(AppSettings) + 'static>(
         .unwrap_or(0) as u32;
     browser_row.set_selected(browser_idx);
     let browser_custom_row = adw::EntryRow::builder()
-        .title("Custom Browser Command (when Custom is selected)")
+        .title("Custom Browser Command")
         .text(&current.browser_custom_command)
         .build();
     browser_group.add(&browser_row);
@@ -235,7 +235,7 @@ pub fn show_settings_dialog<F: Fn(AppSettings) + 'static>(
         .unwrap_or(0) as u32;
     term_row.set_selected(term_idx);
     let term_custom_row = adw::EntryRow::builder()
-        .title("Custom Terminal Command (when Custom is selected)")
+        .title("Custom Terminal Command")
         .text(&current.terminal_custom_command)
         .build();
     term_group.add(&term_row);
