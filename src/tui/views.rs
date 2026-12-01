@@ -263,24 +263,13 @@ fn render_project_list(f: &mut Frame, app: &mut App, area: Rect) {
         return;
     }
 
-    let show_meta_col = table_area.width >= 76;
-    let header_cells = if show_meta_col {
-        vec![
-            Cell::from("★"),
-            Cell::from("PROJECT"),
-            Cell::from("STATUS"),
-            Cell::from("URL / GIT"),
-            Cell::from("STACK"),
-        ]
-    } else {
-        vec![
-            Cell::from("★"),
-            Cell::from("PROJECT"),
-            Cell::from("STATUS"),
-            Cell::from("URL / GIT"),
-        ]
-    };
-    let header = Row::new(header_cells).style(theme::muted().add_modifier(Modifier::BOLD));
+    let header = Row::new(vec![
+        Cell::from("★"),
+        Cell::from("PROJECT"),
+        Cell::from("STATUS"),
+        Cell::from("URL"),
+    ])
+    .style(theme::muted().add_modifier(Modifier::BOLD));
 
     let rows: Vec<Row> = list
         .iter()
@@ -297,39 +286,16 @@ fn render_project_list(f: &mut Frame, app: &mut App, area: Rect) {
                 Span::styled("○ Stopped", theme::muted())
             };
 
-            let url_or_git = p
-                .config
-                .urls
-                .as_ref()
-                .and_then(|u| u.first())
-                .or_else(|| p.detected_urls.first())
-                .map(|u| Span::styled(format_display_url(u), theme::cyan()))
-                .or_else(|| {
-                    p.git_remote
-                        .as_ref()
-                        .map(|g| Span::styled(g.clone(), theme::muted()))
-                })
-                .unwrap_or_else(|| Span::styled("—", theme::muted()));
-
-            let ide_val = p
-                .config
-                .ide
-                .as_deref()
-                .filter(|s| !s.is_empty())
-                .unwrap_or(&app.settings.ide);
-            let ide_short = find_ide_option(ide_val).short_label;
-            let meta = if p.has_docker_compose {
-                format!("{ide_short} · {}svc", p.compose_services.len())
-            } else if !p.detected_server_command.is_empty()
-                || p.config
-                    .server_command
-                    .as_deref()
-                    .map(|s| !s.is_empty())
-                    .unwrap_or(false)
-            {
-                format!("{ide_short} · App")
+            let url_cell = if p.config.browser.as_deref() == Some("none") {
+                Span::raw("")
             } else {
-                ide_short.to_string()
+                p.config
+                    .urls
+                    .as_ref()
+                    .and_then(|u| u.first())
+                    .or_else(|| p.detected_urls.first())
+                    .map(|u| Span::styled(format_display_url(u), theme::cyan()))
+                    .unwrap_or_else(|| Span::raw(""))
             };
 
             let name_style = if p.is_running {
@@ -338,41 +304,21 @@ fn render_project_list(f: &mut Frame, app: &mut App, area: Rect) {
                 theme::heading()
             };
 
-            if show_meta_col {
-                Row::new(vec![
-                    Cell::from(fav),
-                    Cell::from(Span::styled(p.name.clone(), name_style)),
-                    Cell::from(status),
-                    Cell::from(url_or_git),
-                    Cell::from(Span::styled(meta, theme::muted())),
-                ])
-            } else {
-                Row::new(vec![
-                    Cell::from(fav),
-                    Cell::from(Span::styled(p.name.clone(), name_style)),
-                    Cell::from(status),
-                    Cell::from(url_or_git),
-                ])
-            }
+            Row::new(vec![
+                Cell::from(fav),
+                Cell::from(Span::styled(p.name.clone(), name_style)),
+                Cell::from(status),
+                Cell::from(url_cell),
+            ])
         })
         .collect();
 
-    let widths: Vec<Constraint> = if show_meta_col {
-        vec![
-            Constraint::Length(2),  // ★
-            Constraint::Min(18),    // PROJECT (fits new-norm-front, wp-plugins-lab)
-            Constraint::Length(10), // STATUS
-            Constraint::Min(22),    // URL / GIT
-            Constraint::Length(16), // STACK
-        ]
-    } else {
-        vec![
-            Constraint::Length(2),
-            Constraint::Min(18),
-            Constraint::Length(10),
-            Constraint::Min(16),
-        ]
-    };
+    let widths = [
+        Constraint::Length(2),  // ★
+        Constraint::Min(22),    // PROJECT
+        Constraint::Length(10), // STATUS
+        Constraint::Min(24),    // URL
+    ];
 
     let table = Table::new(rows, widths)
         .header(header)
