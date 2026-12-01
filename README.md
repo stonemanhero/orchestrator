@@ -67,13 +67,20 @@ The main screen displays your workspace header, active running projects, search 
 ---
 
 ### 2. Manage Project Screen (`Enter` on any project)
-Organized into three clear sections: **Project Details**, **Actions**, and **Project Settings**.
+Organized into three rounded boxes: **Details**, **SSH** (quick-connect buttons), and **Settings**.
 
 - Press `Esc`, `Backspace`, or `q` to return to the Project List.
 - Quick action keys (`a`, `i`, `b`, `t`, `n`, `f`, `l`, `s`, `r`, `h`/`?`) work directly from Manage view too.
-- Switch settings tabs with **`1`–`5`** or **`Tab` / `Shift+Tab`**.
+- Quick **SSH buttons**: press `6`–`9` / `0` (or click any SSH button) to launch that SSH session in a new terminal window, or press `S` (or click `[S] + Add`) to add a new SSH session.
+- Switch settings tabs with **`1`–`5`** or **`Tab` / `Shift+Tab`**. For Docker projects, **Docker** is the first tab (`1:Docker`) and opens by default.
 
-#### Tab `[1]` Startup & Server
+#### Docker *(first tab for projects with a `docker-compose.yml`)*
+Lists every Compose service along with live running status and mapped ports:
+- `Enter` or `c` — open an interactive **Container Shell** for the selected service in a new terminal window.
+- `w` — run a command (e.g. WP-CLI command) inside the selected service and stream output in the Live Log Drawer.
+- `a` — start or stop the Docker Compose stack.
+
+#### Startup & Server
 Controls what happens automatically when you press `a` (Activate):
 - `↑` / `↓` to select a row, `Space` or `Enter` to toggle `[✓]` / `[ ]`:
   - **Stop other running Docker projects first** *(Docker projects)*
@@ -82,12 +89,12 @@ Controls what happens automatically when you press `a` (Activate):
   - **Open project URLs in Browser on Activate**
 - **Server / App Command**: press `Enter` to edit the local dev server command (leave blank to use the auto-detected command).
 
-#### Tab `[2]` IDE
+#### IDE
 Override the global default IDE for this project only:
 - **Project IDE**: press `←` / `→` to cycle options, or `Enter` to open the scrollable picker popup.
 - **Custom IDE Command**: press `Enter` to edit (used when *Custom Command* is selected).
 
-#### Tab `[3]` Browser & URLs
+#### Browser & URLs
 Configure per-project browser, Chrome/Chromium profile, and project URLs:
 - **Project Browser** & **Browser Profile**: press `←` / `→` to cycle, or `Enter` to open the picker.
 - **Custom Browser Command**: press `Enter` to edit.
@@ -95,13 +102,7 @@ Configure per-project browser, Chrome/Chromium profile, and project URLs:
   - Press `+` or `u` to add a new URL.
   - Select a configured URL and press `o` or `Enter` to open it in the browser, or `d` to delete it.
 
-#### Tab `[4]` Docker *(shown for projects with a `docker-compose.yml`)*
-Lists every Compose service along with live running status and mapped ports:
-- `Enter` or `c` — open an interactive **Container Shell** for the selected service in a new terminal window.
-- `w` — run a command (e.g. WP-CLI command) inside the selected service and stream output in the Live Log Drawer.
-- `a` — start or stop the Docker Compose stack.
-
-#### Tab `[5]` SSH
+#### SSH
 Manage and launch saved SSH connections for the project:
 - `+` or `N` — open the **Add SSH Session** modal:
   - Fields: **Label**, **SSH Command**, **Password** *(optional — auto-filled via `sshpass` / `expect` if set)*

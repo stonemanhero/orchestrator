@@ -63,6 +63,26 @@ pub fn key_badge() -> Style {
     Style::default().fg(ACCENT).add_modifier(Modifier::BOLD)
 }
 
+pub fn ssh_button_key() -> Style {
+    Style::default()
+        .bg(Color::Rgb(54, 42, 82))
+        .fg(ACCENT)
+        .add_modifier(Modifier::BOLD)
+}
+
+pub fn ssh_button() -> Style {
+    Style::default()
+        .bg(Color::Rgb(54, 42, 82))
+        .fg(ACCENT_ALT)
+        .add_modifier(Modifier::BOLD)
+}
+
+pub fn ssh_add_button() -> Style {
+    Style::default()
+        .bg(Color::Rgb(54, 42, 82))
+        .fg(MUTED)
+}
+
 pub fn border() -> Style {
     Style::default().fg(BORDER)
 }

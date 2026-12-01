@@ -1,4 +1,4 @@
-use crate::launchers::{project_can_activate, project_has_web};
+use crate::launchers::project_has_web;
 use crate::models::{
     find_browser_option, find_ide_option, FilterMode, LogStream, ProjectInfo, TERMINAL_OPTIONS,
 };
@@ -385,8 +385,9 @@ fn render_selected_preview(
 // MANAGE PROJECT SCREEN
 // =============================================================================
 
-fn render_project_manage(f: &mut Frame, app: &App, pname: &str, area: Rect) {
-    let Some(proj) = app.projects.iter().find(|p| p.name == pname) else {
+fn render_project_manage(f: &mut Frame, app: &mut App, pname: &str, area: Rect) {
+    let Some(proj) = app.projects.iter().find(|p| p.name == pname).cloned() else {
+        app.manage_ssh_buttons.clear();
         let missing = Paragraph::new(" Project not found. Press Esc to return.")
             .block(theme::rounded_block());
         f.render_widget(missing, area);
@@ -397,14 +398,14 @@ fn render_project_manage(f: &mut Frame, app: &App, pname: &str, area: Rect) {
         .direction(Direction::Vertical)
         .constraints([
             Constraint::Length(6), // Details box
-            Constraint::Length(3), // Actions box
+            Constraint::Length(3), // SSH buttons box
             Constraint::Min(8),    // Settings box (tabs + active panel)
         ])
         .split(area);
 
-    render_manage_details(f, app, proj, chunks[0]);
-    render_manage_actions(f, app, proj, chunks[1]);
-    render_manage_settings(f, app, proj, chunks[2]);
+    render_manage_details(f, app, &proj, chunks[0]);
+    render_manage_ssh(f, app, &proj, chunks[1]);
+    render_manage_settings(f, app, &proj, chunks[2]);
 }
 
 fn render_manage_details(f: &mut Frame, app: &App, proj: &ProjectInfo, area: Rect) {
@@ -475,54 +476,129 @@ fn render_manage_details(f: &mut Frame, app: &App, proj: &ProjectInfo, area: Rec
     f.render_widget(p, area);
 }
 
-fn render_manage_actions(f: &mut Frame, _app: &App, proj: &ProjectInfo, area: Rect) {
-    let act_span = if proj.is_running {
-        Span::styled(" [a] ■ Stop ", theme::danger())
-    } else if project_can_activate(proj) {
-        Span::styled(" [a] ▶ Activate ", theme::running())
+fn render_manage_ssh(f: &mut Frame, app: &mut App, proj: &ProjectInfo, area: Rect) {
+    app.manage_ssh_buttons.clear();
+
+    let sessions = proj.config.ssh_sessions.as_deref().unwrap_or(&[]);
+    let title = if sessions.is_empty() {
+        " SSH ".to_string()
     } else {
-        Span::styled(" [a] Activate ", theme::muted())
+        format!(" SSH ({}) ", sessions.len())
     };
 
-    let browser_span = if project_has_web(proj) {
-        Span::styled("[b] Browser", theme::heading())
-    } else {
-        Span::styled("[b] Browser", theme::muted())
-    };
+    let block = theme::rounded_block().title(title);
+    let inner = block.inner(area);
+    f.render_widget(block, area);
 
-    let notes_dot = if proj
-        .config
-        .notes
-        .as_deref()
-        .map(|n| !n.trim().is_empty())
-        .unwrap_or(false)
-    {
-        "●"
-    } else {
-        ""
-    };
-
-    let ssh_n = proj.config.ssh_sessions.as_ref().map(|v| v.len()).unwrap_or(0);
-    let mut spans = vec![
-        act_span,
-        Span::styled("│ ", theme::muted()),
-        Span::styled("[i] IDE", theme::heading()),
-        Span::raw("  "),
-        browser_span,
-        Span::raw("  "),
-        Span::styled("[t] Terminal", theme::heading()),
-        Span::raw("  "),
-        Span::styled(format!("[n] Notes{notes_dot}"), theme::heading()),
-        Span::raw("  "),
-        Span::styled("[f] Fav", theme::heading()),
-    ];
-    if ssh_n > 0 {
-        spans.push(Span::raw("  "));
-        spans.push(Span::styled(format!("[5] SSH({ssh_n})"), theme::accent()));
+    if inner.width == 0 || inner.height == 0 {
+        return;
     }
 
-    let p = Paragraph::new(Line::from(spans)).block(theme::rounded_block().title(" Actions "));
-    f.render_widget(p, area);
+    let mut spans: Vec<Span> = vec![Span::raw(" ")];
+    let mut col: u16 = 1;
+
+    if sessions.is_empty() {
+        let empty_msg = "No SSH sessions  ";
+        spans.push(Span::styled(empty_msg, theme::muted()));
+        col = col.saturating_add(empty_msg.chars().count() as u16);
+
+        let add_key = " [S]";
+        let add_lbl = " + Add SSH ";
+        let add_w = (add_key.chars().count() + add_lbl.chars().count()) as u16;
+        if col + add_w <= inner.width {
+            app.manage_ssh_buttons.push((
+                Rect {
+                    x: inner.x + col,
+                    y: inner.y,
+                    width: add_w,
+                    height: 1,
+                },
+                None,
+            ));
+            spans.push(Span::styled(add_key, theme::ssh_button_key()));
+            spans.push(Span::styled(add_lbl, theme::ssh_add_button()));
+        }
+    } else {
+        let hotkeys = ['6', '7', '8', '9', '0'];
+        let add_key = " [S]";
+        let add_lbl = " + Add ";
+        let add_w = (add_key.chars().count() + add_lbl.chars().count()) as u16;
+        let max_sessions_x = inner.width.saturating_sub(add_w + 2);
+
+        let mut shown = 0usize;
+        for (idx, sess) in sessions.iter().enumerate() {
+            let raw_name = sess
+                .label
+                .as_deref()
+                .filter(|l| !l.trim().is_empty())
+                .unwrap_or(&sess.command);
+            let short_name: String = if raw_name.chars().count() > 18 {
+                let mut s: String = raw_name.chars().take(17).collect();
+                s.push('…');
+                s
+            } else {
+                raw_name.to_string()
+            };
+
+            let key_part = if let Some(&k) = hotkeys.get(idx) {
+                format!(" [{k}]")
+            } else {
+                String::from(" ")
+            };
+            let lbl_part = format!(" {short_name} ");
+            let btn_w = (key_part.chars().count() + lbl_part.chars().count()) as u16;
+
+            if shown > 0 && col + 2 + btn_w > max_sessions_x {
+                break;
+            }
+            if shown > 0 {
+                spans.push(Span::raw("  "));
+                col = col.saturating_add(2);
+            }
+
+            app.manage_ssh_buttons.push((
+                Rect {
+                    x: inner.x + col,
+                    y: inner.y,
+                    width: btn_w,
+                    height: 1,
+                },
+                Some(sess.id.clone()),
+            ));
+            spans.push(Span::styled(key_part, theme::ssh_button_key()));
+            spans.push(Span::styled(lbl_part, theme::ssh_button()));
+            col = col.saturating_add(btn_w);
+            shown += 1;
+        }
+
+        let remaining = sessions.len().saturating_sub(shown);
+        if remaining > 0 {
+            let more = format!("  +{remaining}");
+            let more_w = more.chars().count() as u16;
+            if col + more_w + add_w + 2 <= inner.width {
+                spans.push(Span::styled(more, theme::muted()));
+                col = col.saturating_add(more_w);
+            }
+        }
+
+        if col + 2 + add_w <= inner.width {
+            spans.push(Span::raw("  "));
+            col = col.saturating_add(2);
+            app.manage_ssh_buttons.push((
+                Rect {
+                    x: inner.x + col,
+                    y: inner.y,
+                    width: add_w,
+                    height: 1,
+                },
+                None,
+            ));
+            spans.push(Span::styled(add_key, theme::ssh_button_key()));
+            spans.push(Span::styled(add_lbl, theme::ssh_add_button()));
+        }
+    }
+
+    f.render_widget(Paragraph::new(Line::from(spans)), inner);
 }
 
 fn render_manage_settings(f: &mut Frame, app: &App, proj: &ProjectInfo, area: Rect) {
@@ -1328,7 +1404,8 @@ fn render_help_modal(f: &mut Frame, scroll: u16, area: Rect) {
         Line::raw(""),
         Line::from(Span::styled("MANAGE PROJECT", theme::accent())),
         Line::raw("  Esc / Backspace  Return to Project List"),
-        Line::raw("  1-5 or Tab       Switch tabs: Startup / IDE / Browser / Docker / SSH"),
+        Line::raw("  6-9, 0 / S       Quick-launch SSH button / Add new SSH session"),
+        Line::raw("  1-5 or Tab       Switch tabs: Docker (if any) / Startup / IDE / Browser / SSH"),
         Line::raw("  ↑/↓ or j/k       Select setting / service / URL / SSH session"),
         Line::raw("  Space / Enter    Toggle checkbox, pick option, edit, or connect"),
         Line::raw("  ← / →            Cycle IDE, Browser, or Chrome Profile quickly"),

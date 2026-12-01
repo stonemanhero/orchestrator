@@ -189,6 +189,8 @@ pub struct App {
 
     /// Last rendered project table area (used for mouse clicking / scrolling)
     pub list_table_area: Rect,
+    /// Last rendered SSH button hit regions on Manage screen: (rect, Some(session_id) or None for +Add)
+    pub manage_ssh_buttons: Vec<(Rect, Option<String>)>,
 
     tx: Sender<BgEvent>,
     rx: Receiver<BgEvent>,
@@ -223,6 +225,7 @@ impl App {
             tick: 0,
             last_scan: Instant::now(),
             list_table_area: Rect::default(),
+            manage_ssh_buttons: Vec::new(),
             tx,
             rx,
         };
@@ -401,10 +404,13 @@ impl App {
     }
 
     pub fn available_manage_tabs(&self, proj: &ProjectInfo) -> Vec<ManageTab> {
-        let mut tabs = vec![ManageTab::Startup, ManageTab::Ide, ManageTab::Browser];
+        let mut tabs = Vec::with_capacity(5);
         if proj.has_docker_compose {
             tabs.push(ManageTab::Docker);
         }
+        tabs.push(ManageTab::Startup);
+        tabs.push(ManageTab::Ide);
+        tabs.push(ManageTab::Browser);
         tabs.push(ManageTab::Ssh);
         tabs
     }
@@ -803,12 +809,56 @@ impl App {
                 }
                 _ => {}
             }
+        } else if let Screen::Manage(pname) = self.screen.clone() {
+            if matches!(mouse.kind, MouseEventKind::Down(_)) {
+                let hit = self
+                    .manage_ssh_buttons
+                    .iter()
+                    .find(|(rect, _)| {
+                        mouse.column >= rect.x
+                            && mouse.column < rect.x + rect.width
+                            && mouse.row >= rect.y
+                            && mouse.row < rect.y + rect.height
+                    })
+                    .map(|(_, target)| target.clone());
+
+                if let Some(target) = hit {
+                    match target {
+                        Some(sid) => {
+                            if let Some(sess) = self
+                                .projects
+                                .iter()
+                                .find(|p| p.name == pname)
+                                .and_then(|p| p.config.ssh_sessions.as_ref())
+                                .and_then(|list| list.iter().find(|s| s.id == sid))
+                                .cloned()
+                            {
+                                self.launch_ssh(&pname, &sess);
+                            }
+                        }
+                        None => {
+                            self.overlay = Overlay::AddSsh(AddSshModal {
+                                project: pname,
+                                label: String::new(),
+                                command: String::new(),
+                                password: String::new(),
+                                active_field: 0,
+                                show_password: false,
+                            });
+                        }
+                    }
+                }
+            }
         }
     }
 
     fn enter_manage(&mut self, proj: &ProjectInfo) {
         self.screen = Screen::Manage(proj.name.clone());
-        self.manage_tab = ManageTab::Startup;
+        self.manage_tab = if proj.has_docker_compose {
+            ManageTab::Docker
+        } else {
+            ManageTab::Startup
+        };
         self.manage_row = 0;
         self.search_focused = false;
     }
@@ -1009,7 +1059,7 @@ impl App {
         };
         let tabs = self.available_manage_tabs(&proj);
         if !tabs.contains(&self.manage_tab) {
-            self.manage_tab = ManageTab::Startup;
+            self.manage_tab = tabs[0];
             self.manage_row = 0;
         }
 
@@ -1108,6 +1158,24 @@ impl App {
                     self.manage_tab = tab;
                     self.manage_row = 0;
                 }
+                return LoopAction::None;
+            }
+            KeyCode::Char(d @ ('6'..='9' | '0')) => {
+                let idx = if d == '0' { 4 } else { (d as u8 - b'6') as usize };
+                if let Some(sess) = proj.config.ssh_sessions.as_ref().and_then(|v| v.get(idx)) {
+                    self.launch_ssh(&proj.name, sess);
+                }
+                return LoopAction::None;
+            }
+            KeyCode::Char('S') => {
+                self.overlay = Overlay::AddSsh(AddSshModal {
+                    project: proj.name.clone(),
+                    label: String::new(),
+                    command: String::new(),
+                    password: String::new(),
+                    active_field: 0,
+                    show_password: false,
+                });
                 return LoopAction::None;
             }
             _ => {}
