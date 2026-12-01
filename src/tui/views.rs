@@ -264,7 +264,7 @@ fn render_project_list(f: &mut Frame, app: &mut App, area: Rect) {
     }
 
     let header = Row::new(vec![
-        Cell::from("★"),
+        Cell::from(""),
         Cell::from("PROJECT"),
         Cell::from("STATUS"),
         Cell::from("URL"),
@@ -385,16 +385,6 @@ fn render_selected_preview(
 // MANAGE PROJECT SCREEN
 // =============================================================================
 
-fn section_divider<'a>(title: &'a str, width: u16) -> Line<'a> {
-    let prefix = format!("── {title} ");
-    let fill = (width as usize).saturating_sub(prefix.chars().count() + 1);
-    Line::from(vec![
-        Span::styled("── ", theme::accent()),
-        Span::styled(title.to_uppercase(), theme::accent()),
-        Span::styled(format!(" {}", "─".repeat(fill)), theme::border()),
-    ])
-}
-
 fn render_project_manage(f: &mut Frame, app: &App, pname: &str, area: Rect) {
     let Some(proj) = app.projects.iter().find(|p| p.name == pname) else {
         let missing = Paragraph::new(" Project not found. Press Esc to return.")
@@ -406,44 +396,15 @@ fn render_project_manage(f: &mut Frame, app: &App, pname: &str, area: Rect) {
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(1), // Divider: Project Details
-            Constraint::Length(6), // Details card
-            Constraint::Length(1), // Divider: Actions
-            Constraint::Length(3), // Actions bar
-            Constraint::Length(1), // Divider: Project Settings
-            Constraint::Length(1), // Tab bar
-            Constraint::Min(6),    // Active tab panel
+            Constraint::Length(6), // Details box
+            Constraint::Length(3), // Actions box
+            Constraint::Min(8),    // Settings box (tabs + active panel)
         ])
         .split(area);
 
-    // 1. PROJECT DETAILS
-    f.render_widget(
-        Paragraph::new(section_divider("Project Details", area.width)),
-        chunks[0],
-    );
-    render_manage_details(f, app, proj, chunks[1]);
-
-    // 2. ACTIONS
-    f.render_widget(
-        Paragraph::new(section_divider("Actions", area.width)),
-        chunks[2],
-    );
-    render_manage_actions(f, app, proj, chunks[3]);
-
-    // 3. PROJECT SETTINGS
-    f.render_widget(
-        Paragraph::new(section_divider("Project Settings", area.width)),
-        chunks[4],
-    );
-    render_manage_tabs(f, app, proj, chunks[5]);
-
-    match app.manage_tab {
-        ManageTab::Startup => render_tab_startup(f, app, proj, chunks[6]),
-        ManageTab::Ide => render_tab_ide(f, app, proj, chunks[6]),
-        ManageTab::Browser => render_tab_browser(f, app, proj, chunks[6]),
-        ManageTab::Docker => render_tab_docker(f, app, proj, chunks[6]),
-        ManageTab::Ssh => render_tab_ssh(f, app, proj, chunks[6]),
-    }
+    render_manage_details(f, app, proj, chunks[0]);
+    render_manage_actions(f, app, proj, chunks[1]);
+    render_manage_settings(f, app, proj, chunks[2]);
 }
 
 fn render_manage_details(f: &mut Frame, app: &App, proj: &ProjectInfo, area: Rect) {
@@ -510,7 +471,7 @@ fn render_manage_details(f: &mut Frame, app: &App, proj: &ProjectInfo, area: Rec
     ]);
 
     let p = Paragraph::new(vec![Line::from(line1), line2, line3, line4])
-        .block(theme::rounded_block());
+        .block(theme::rounded_block().title(" Details "));
     f.render_widget(p, area);
 }
 
@@ -560,13 +521,60 @@ fn render_manage_actions(f: &mut Frame, _app: &App, proj: &ProjectInfo, area: Re
         spans.push(Span::styled(format!("[5] SSH({ssh_n})"), theme::accent()));
     }
 
-    let p = Paragraph::new(Line::from(spans)).block(theme::rounded_block());
+    let p = Paragraph::new(Line::from(spans)).block(theme::rounded_block().title(" Actions "));
     f.render_widget(p, area);
+}
+
+fn render_manage_settings(f: &mut Frame, app: &App, proj: &ProjectInfo, area: Rect) {
+    let hint = match app.manage_tab {
+        ManageTab::Startup => " ↑/↓ select • Space/Enter toggle or edit ",
+        ManageTab::Ide => " ←/→ cycle • Enter pick/edit ",
+        ManageTab::Browser => " ←/→ cycle • [+] add URL • [o] open • [d] del ",
+        ManageTab::Docker => " Enter/[c] shell • [w] run cmd • [a] up/down ",
+        ManageTab::Ssh => {
+            if proj.config.ssh_sessions.as_ref().map(|v| v.is_empty()).unwrap_or(true) {
+                " [+] add SSH session "
+            } else {
+                " Enter/[c] connect • [T] test • [+] add • [d] del "
+            }
+        }
+    };
+
+    let block = theme::rounded_block()
+        .title(" Settings ")
+        .title_bottom(Line::from(Span::styled(hint, theme::muted())));
+    let inner = block.inner(area);
+    f.render_widget(block, area);
+
+    let inner_chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(1), // Tab bar
+            Constraint::Length(1), // Subtle divider
+            Constraint::Min(3),    // Active tab content
+        ])
+        .split(inner);
+
+    render_manage_tabs(f, app, proj, inner_chunks[0]);
+
+    let sep = Paragraph::new(Line::from(Span::styled(
+        "─".repeat(inner.width as usize),
+        theme::border(),
+    )));
+    f.render_widget(sep, inner_chunks[1]);
+
+    match app.manage_tab {
+        ManageTab::Startup => render_tab_startup(f, app, proj, inner_chunks[2]),
+        ManageTab::Ide => render_tab_ide(f, app, proj, inner_chunks[2]),
+        ManageTab::Browser => render_tab_browser(f, app, proj, inner_chunks[2]),
+        ManageTab::Docker => render_tab_docker(f, app, proj, inner_chunks[2]),
+        ManageTab::Ssh => render_tab_ssh(f, app, proj, inner_chunks[2]),
+    }
 }
 
 fn render_manage_tabs(f: &mut Frame, app: &App, proj: &ProjectInfo, area: Rect) {
     let tabs = app.available_manage_tabs(proj);
-    let mut spans = Vec::new();
+    let mut spans = vec![Span::raw(" ")];
     for (idx, t) in tabs.iter().enumerate() {
         let num = idx + 1;
         let label = match t {
@@ -646,10 +654,6 @@ fn render_tab_startup(f: &mut Frame, app: &App, proj: &ProjectInfo, area: Rect) 
     ])));
 
     let list = List::new(items)
-        .block(
-            theme::rounded_block()
-                .title(" Startup & Server  (↑/↓ select • Space/Enter toggle or edit) "),
-        )
         .highlight_style(theme::selected_row())
         .highlight_symbol("▸ ");
 
@@ -682,7 +686,6 @@ fn render_tab_ide(f: &mut Frame, app: &App, proj: &ProjectInfo, area: Rect) {
     ];
 
     let list = List::new(items)
-        .block(theme::rounded_block().title(" IDE Override  (←/→ cycle • Enter pick/edit) "))
         .highlight_style(theme::selected_row())
         .highlight_symbol("▸ ");
 
@@ -742,10 +745,6 @@ fn render_tab_browser(f: &mut Frame, app: &App, proj: &ProjectInfo, area: Rect) 
     }
 
     let list = List::new(items)
-        .block(
-            theme::rounded_block()
-                .title(" Browser & URLs  (←/→ cycle • [+] add URL • [o] open • [d] del) "),
-        )
         .highlight_style(theme::selected_row())
         .highlight_symbol("▸ ");
 
@@ -780,10 +779,6 @@ fn render_tab_docker(f: &mut Frame, app: &App, proj: &ProjectInfo, area: Rect) {
         .collect();
 
     let list = List::new(items)
-        .block(
-            theme::rounded_block()
-                .title(" Docker Services  (Enter/[c] shell • [w] run cmd • [a] up/down) "),
-        )
         .highlight_style(theme::selected_row())
         .highlight_symbol("▸ ");
 
@@ -807,8 +802,7 @@ fn render_tab_ssh(f: &mut Frame, app: &App, proj: &ProjectInfo, area: Rect) {
                 Span::styled("[Enter]", theme::key_badge()),
                 Span::styled(" to add a new SSH session.", theme::muted()),
             ]),
-        ])
-        .block(theme::rounded_block().title(" Saved SSH Sessions  ([+] add) "));
+        ]);
         f.render_widget(p, area);
         return;
     }
@@ -847,10 +841,6 @@ fn render_tab_ssh(f: &mut Frame, app: &App, proj: &ProjectInfo, area: Rect) {
         .collect();
 
     let list = List::new(items)
-        .block(
-            theme::rounded_block()
-                .title(" Saved SSH Sessions  (Enter/[c] connect • [T] test • [+] add • [d] del) "),
-        )
         .highlight_style(theme::selected_row())
         .highlight_symbol("▸ ");
 
