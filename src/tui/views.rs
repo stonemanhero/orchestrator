@@ -19,10 +19,24 @@ use ratatui::Frame;
 pub fn render(f: &mut Frame, app: &mut App) {
     let area = f.area();
 
-    // Vertical layout: Header (3) | Main Content (min) | Optional Log Drawer (10) | Footer Bar (2)
-    let mut constraints = vec![Constraint::Length(3), Constraint::Min(8)];
+    // Vertical layout: Header (3) | Main Content (fill) | Optional Log Drawer (responsive) | Footer Bar (2)
+    let mut constraints = vec![Constraint::Length(3), Constraint::Fill(1)];
     if app.show_logs {
-        constraints.push(Constraint::Length(10));
+        let avail = area.height.saturating_sub(5);
+        let log_height = match app.screen {
+            Screen::Manage(_) => {
+                // Keep at least 14 rows for Manage (Details + SSH + Settings) when possible
+                if avail >= 24 {
+                    10
+                } else if avail >= 18 {
+                    avail.saturating_sub(14).clamp(5, 10)
+                } else {
+                    (avail / 3).clamp(4, 5)
+                }
+            }
+            Screen::List => (area.height / 3).clamp(5, 10),
+        };
+        constraints.push(Constraint::Length(log_height));
     }
     constraints.push(Constraint::Length(2));
 
@@ -254,12 +268,19 @@ fn render_project_list(f: &mut Frame, app: &mut App, area: Rect) {
         } else {
             " No projects found. Press [s] to configure your Projects Directory."
         };
+        let empty_area = if show_preview {
+            Rect {
+                x: table_area.x,
+                y: table_area.y,
+                width: table_area.width,
+                height: table_area.height + chunks[2].height,
+            }
+        } else {
+            table_area
+        };
         let empty = Paragraph::new(Line::from(vec![Span::styled(msg, theme::muted())]))
             .block(theme::rounded_block().title(" Projects "));
-        f.render_widget(empty, table_area);
-        if show_preview {
-            render_selected_preview(f, app, None, chunks[2]);
-        }
+        f.render_widget(empty, empty_area);
         return;
     }
 
@@ -394,21 +415,47 @@ fn render_project_manage(f: &mut Frame, app: &mut App, pname: &str, area: Rect) 
         return;
     };
 
+    let primary_url = if proj.config.browser.as_deref() == Some("none") {
+        None
+    } else {
+        proj.config
+            .urls
+            .as_ref()
+            .and_then(|u| u.first())
+            .or_else(|| proj.detected_urls.first())
+            .map(|u| format_display_url(u))
+    };
+    let has_extra_line = proj.git_remote.is_some() || primary_url.is_some();
+
+    let details_height: u16 = if area.height >= 16 {
+        if has_extra_line { 6 } else { 5 }
+    } else if area.height >= 13 {
+        4
+    } else {
+        3
+    };
+
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(6), // Details box
-            Constraint::Length(3), // SSH buttons box
-            Constraint::Min(8),    // Settings box (tabs + active panel)
+            Constraint::Length(details_height), // Details box
+            Constraint::Length(3),              // SSH buttons box
+            Constraint::Fill(1),                // Settings box (tabs + active panel)
         ])
         .split(area);
 
-    render_manage_details(f, app, &proj, chunks[0]);
+    render_manage_details(f, app, &proj, primary_url.as_deref(), chunks[0]);
     render_manage_ssh(f, app, &proj, chunks[1]);
     render_manage_settings(f, app, &proj, chunks[2]);
 }
 
-fn render_manage_details(f: &mut Frame, app: &App, proj: &ProjectInfo, area: Rect) {
+fn render_manage_details(
+    f: &mut Frame,
+    app: &App,
+    proj: &ProjectInfo,
+    primary_url: Option<&str>,
+    area: Rect,
+) {
     let fav = if proj.config.favorite.unwrap_or(false) {
         Span::styled("★ ", theme::warn())
     } else {
@@ -458,21 +505,42 @@ fn render_manage_details(f: &mut Frame, app: &App, proj: &ProjectInfo, area: Rec
         ));
     }
 
-    let line2 = Line::from(vec![
-        Span::styled(" Directory:   ", theme::muted()),
-        Span::raw(shorten_home(&proj.path)),
-    ]);
-    let line3 = Line::from(vec![
-        Span::styled(" Repository:  ", theme::muted()),
-        Span::raw(proj.git_remote.as_deref().unwrap_or("—")),
-    ]);
-    let line4 = Line::from(vec![
-        Span::styled(" On Activate: ", theme::muted()),
-        Span::styled(app.get_switch_summary(proj), theme::accent()),
-    ]);
+    let inner_rows = area.height.saturating_sub(2);
+    let mut lines = vec![Line::from(line1)];
 
-    let p = Paragraph::new(vec![Line::from(line1), line2, line3, line4])
-        .block(theme::rounded_block().title(" Details "));
+    if inner_rows == 2 {
+        // Compact 2-line Details (e.g. 24x80 with Live Logs open)
+        lines.push(Line::from(vec![
+            Span::styled(" Dir: ", theme::muted()),
+            Span::raw(shorten_home(&proj.path)),
+            Span::styled("  │  Activate: ", theme::muted()),
+            Span::styled(app.get_switch_summary(proj), theme::accent()),
+        ]));
+    } else if inner_rows >= 3 {
+        lines.push(Line::from(vec![
+            Span::styled(" Directory:   ", theme::muted()),
+            Span::raw(shorten_home(&proj.path)),
+        ]));
+        if inner_rows >= 4 {
+            if let Some(ref git) = proj.git_remote {
+                lines.push(Line::from(vec![
+                    Span::styled(" Repository:  ", theme::muted()),
+                    Span::raw(git.as_str()),
+                ]));
+            } else if let Some(url) = primary_url {
+                lines.push(Line::from(vec![
+                    Span::styled(" URL:         ", theme::muted()),
+                    Span::styled(url.to_string(), theme::cyan()),
+                ]));
+            }
+        }
+        lines.push(Line::from(vec![
+            Span::styled(" On Activate: ", theme::muted()),
+            Span::styled(app.get_switch_summary(proj), theme::accent()),
+        ]));
+    }
+
+    let p = Paragraph::new(lines).block(theme::rounded_block().title(" Details "));
     f.render_widget(p, area);
 }
 
