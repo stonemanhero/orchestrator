@@ -731,9 +731,9 @@ fn render_manage_settings(f: &mut Frame, app: &App, proj: &ProjectInfo, area: Re
         ManageTab::Docker => " Enter/[c] shell • [w] run cmd • [a] up/down ",
         ManageTab::Ssh => {
             if proj.config.ssh_sessions.as_ref().map(|v| v.is_empty()).unwrap_or(true) {
-                " [+] add SSH session "
+                " [+] / Enter add SSH session "
             } else {
-                " Enter/[c] connect • [T] test • [+] add • [d] del "
+                " Enter/[e] edit • [c] connect • [T] test • [+] add • [d] del "
             }
         }
     };
@@ -1397,7 +1397,12 @@ fn render_add_ssh_modal(f: &mut Frame, modal: &AddSshModal, area: Rect) {
     let popup = centered_rect(68, 13, area);
     f.render_widget(Clear, popup);
 
-    let block = theme::rounded_block_active().title(" Add SSH Session ");
+    let title = if modal.editing_id.is_some() {
+        " Edit SSH Session "
+    } else {
+        " Add SSH Session "
+    };
+    let block = theme::rounded_block_active().title(title);
     let inner = block.inner(popup);
     f.render_widget(block, popup);
 
@@ -1437,7 +1442,7 @@ fn render_add_ssh_modal(f: &mut Frame, modal: &AddSshModal, area: Rect) {
         render_field(2, "Password", &modal.password, !modal.show_password),
         Line::raw(""),
         Line::from(Span::styled(
-            format!("  [Tab/↑/↓] Next field  [Ctrl+R] Password ({pwd_hint})"),
+            format!("  [Tab/↑/↓] Field  [Ctrl+U] Clear  [Ctrl+R] Password ({pwd_hint})"),
             theme::muted(),
         )),
         Line::from(Span::styled(
@@ -1538,12 +1543,12 @@ fn render_help_modal(f: &mut Frame, scroll: u16, area: Rect) {
         Line::raw("  6-9, 0 / S       Quick-launch SSH button / Add new SSH session"),
         Line::raw("  1-5 or Tab       Switch tabs: Docker (if any) / Startup / IDE / Browser / SSH"),
         Line::raw("  ↑/↓ or j/k       Select setting / service / URL / SSH session"),
-        Line::raw("  Space / Enter    Toggle checkbox, pick option, edit, or connect"),
+        Line::raw("  Space / Enter    Toggle checkbox, pick option, or edit (SSH: Enter/e)"),
         Line::raw("  ← / →            Cycle IDE, Browser, or Chrome Profile quickly"),
         Line::raw("  + / u            Add URL (Browser tab) or Add SSH Session (SSH tab)"),
-        Line::raw("  d                Delete selected URL or SSH session"),
+        Line::raw("  d / Delete       Delete selected URL or SSH session"),
         Line::raw("  o                Open selected URL in browser (Browser tab)"),
-        Line::raw("  c / Enter        Open container shell or SSH in new terminal window"),
+        Line::raw("  c                Connect to selected SSH session or Docker container shell"),
         Line::raw("  w                Run Docker/WP-CLI command in service (Docker tab)"),
         Line::raw("  T                Test selected SSH connection (SSH tab)"),
         Line::raw(""),
@@ -1551,7 +1556,7 @@ fn render_help_modal(f: &mut Frame, scroll: u16, area: Rect) {
         Line::raw("  Settings auto-save to ~/.config/orchestrator/settings.json"),
         Line::raw("  (100% shared with the desktop version on main)"),
         Line::raw("  Notes: Ctrl+S saves inline, Ctrl+E opens in $EDITOR (vim/nano)"),
-        Line::raw("  SSH Add Modal: Tab moves fields, Ctrl+R toggles password visibility"),
+        Line::raw("  SSH Modal: Tab moves fields, Ctrl+U clears field, Ctrl+R toggles pwd"),
     ];
 
     let p = Paragraph::new(lines).scroll((scroll, 0)).block(

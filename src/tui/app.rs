@@ -94,6 +94,7 @@ pub struct PickerModal {
 #[derive(Debug, Clone)]
 pub struct AddSshModal {
     pub project: String,
+    pub editing_id: Option<String>,
     pub label: String,
     pub command: String,
     pub password: String,
@@ -945,6 +946,7 @@ impl App {
                         None => {
                             self.overlay = Overlay::AddSsh(AddSshModal {
                                 project: pname,
+                                editing_id: None,
                                 label: String::new(),
                                 command: String::new(),
                                 password: String::new(),
@@ -1283,6 +1285,7 @@ impl App {
             KeyCode::Char('S') => {
                 self.overlay = Overlay::AddSsh(AddSshModal {
                     project: proj.name.clone(),
+                    editing_id: None,
                     label: String::new(),
                     command: String::new(),
                     password: String::new(),
@@ -1645,6 +1648,7 @@ impl App {
             KeyCode::Char('+') | KeyCode::Char('N') => {
                 self.overlay = Overlay::AddSsh(AddSshModal {
                     project: proj.name.clone(),
+                    editing_id: None,
                     label: String::new(),
                     command: String::new(),
                     password: String::new(),
@@ -1652,12 +1656,21 @@ impl App {
                     show_password: false,
                 });
             }
-            KeyCode::Enter | KeyCode::Char('c') => {
+            KeyCode::Enter | KeyCode::Char('e') => {
                 if let Some(sess) = sessions.get(self.manage_row) {
-                    self.launch_ssh(&proj.name, sess);
+                    self.overlay = Overlay::AddSsh(AddSshModal {
+                        project: proj.name.clone(),
+                        editing_id: Some(sess.id.clone()),
+                        label: sess.label.clone().unwrap_or_default(),
+                        command: sess.command.clone(),
+                        password: sess.password.clone().unwrap_or_default(),
+                        active_field: 0,
+                        show_password: false,
+                    });
                 } else {
                     self.overlay = Overlay::AddSsh(AddSshModal {
                         project: proj.name.clone(),
+                        editing_id: None,
                         label: String::new(),
                         command: String::new(),
                         password: String::new(),
@@ -1666,12 +1679,17 @@ impl App {
                     });
                 }
             }
+            KeyCode::Char('c') => {
+                if let Some(sess) = sessions.get(self.manage_row) {
+                    self.launch_ssh(&proj.name, sess);
+                }
+            }
             KeyCode::Char('T') => {
                 if let Some(sess) = sessions.get(self.manage_row) {
                     self.start_ssh_test(&proj.name, sess);
                 }
             }
-            KeyCode::Char('d') => {
+            KeyCode::Char('d') | KeyCode::Delete => {
                 if let Some(sess) = sessions.get(self.manage_row) {
                     let sid = sess.id.clone();
                     self.ssh_tests.remove(&sid);
@@ -1684,6 +1702,12 @@ impl App {
                         },
                         Some("Removed SSH session"),
                     );
+                    let remaining = sessions.len().saturating_sub(1);
+                    if remaining == 0 {
+                        self.manage_row = 0;
+                    } else if self.manage_row >= remaining {
+                        self.manage_row = remaining - 1;
+                    }
                 }
             }
             _ => {}
@@ -1958,6 +1982,15 @@ impl App {
                     self.overlay = Overlay::AddSsh(modal);
                     return LoopAction::None;
                 }
+                KeyCode::Char('u') => {
+                    match modal.active_field {
+                        0 => modal.label.clear(),
+                        1 => modal.command.clear(),
+                        _ => modal.password.clear(),
+                    }
+                    self.overlay = Overlay::AddSsh(modal);
+                    return LoopAction::None;
+                }
                 KeyCode::Char('s') => {
                     return self.submit_add_ssh(modal);
                 }
@@ -2025,19 +2058,39 @@ impl App {
         }
         let lbl = modal.label.trim().to_string();
         let pwd = modal.password;
-        let new_sess = SshSessionConfig {
-            id: format!("ssh-{}", chrono::Utc::now().timestamp_millis()),
-            label: if lbl.is_empty() { None } else { Some(lbl) },
-            command: cmd,
-            password: if pwd.is_empty() { None } else { Some(pwd) },
-        };
-        self.update_project_config(
-            &modal.project,
-            |c| {
-                c.ssh_sessions.get_or_insert_with(Vec::new).push(new_sess);
-            },
-            Some("Added SSH session"),
-        );
+        let label = if lbl.is_empty() { None } else { Some(lbl) };
+        let password = if pwd.is_empty() { None } else { Some(pwd) };
+
+        if let Some(edit_id) = modal.editing_id {
+            self.ssh_tests.remove(&edit_id);
+            self.update_project_config(
+                &modal.project,
+                |c| {
+                    if let Some(list) = c.ssh_sessions.as_mut() {
+                        if let Some(existing) = list.iter_mut().find(|s| s.id == edit_id) {
+                            existing.label = label;
+                            existing.command = cmd;
+                            existing.password = password;
+                        }
+                    }
+                },
+                Some("Updated SSH session"),
+            );
+        } else {
+            let new_sess = SshSessionConfig {
+                id: format!("ssh-{}", chrono::Utc::now().timestamp_millis()),
+                label,
+                command: cmd,
+                password,
+            };
+            self.update_project_config(
+                &modal.project,
+                |c| {
+                    c.ssh_sessions.get_or_insert_with(Vec::new).push(new_sess);
+                },
+                Some("Added SSH session"),
+            );
+        }
         self.overlay = Overlay::None;
         LoopAction::None
     }
