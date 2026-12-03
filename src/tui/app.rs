@@ -117,6 +117,14 @@ pub struct SettingsModalState {
 }
 
 #[derive(Debug, Clone)]
+pub enum ConfirmAction {
+    StopProject(Option<String>),
+    ToggleVpn { disconnect: bool, gateway: String },
+    ToggleFavorite { project: String, next: bool },
+    Quit,
+}
+
+#[derive(Debug, Clone)]
 pub enum Overlay {
     None,
     Settings(SettingsModalState),
@@ -124,7 +132,7 @@ pub enum Overlay {
     Picker(PickerModal),
     AddSsh(AddSshModal),
     Notes(NotesModal),
-    ConfirmStop { target: Option<String> },
+    Confirm(ConfirmAction),
     Help { scroll: u16 },
 }
 
@@ -273,6 +281,48 @@ impl App {
         thread::spawn(move || {
             let status = get_nordlayer_status();
             let _ = tx.send(BgEvent::VpnStatusUpdated(status));
+        });
+    }
+
+    pub fn request_toggle_vpn(&mut self) {
+        if self.vpn_busy.is_some() {
+            self.set_toast("NordLayer action already in progress");
+            return;
+        }
+        if self.vpn.state == VpnState::Unavailable {
+            self.set_toast("nordlayer CLI not found in PATH");
+            return;
+        }
+
+        let disconnect = matches!(self.vpn.state, VpnState::Connected | VpnState::Connecting);
+        if disconnect {
+            self.overlay = Overlay::Confirm(ConfirmAction::ToggleVpn {
+                disconnect: true,
+                gateway: self.vpn.gateway.clone().unwrap_or_default(),
+            });
+        } else {
+            let gw = self.settings.nordlayer_gateway.trim().to_string();
+            if gw.is_empty() {
+                self.open_text_input(
+                    "NordLayer Gateway",
+                    "NordLayer gateway",
+                    "",
+                    TextInputTarget::GlobalNordLayerGateway,
+                );
+                return;
+            }
+            self.overlay = Overlay::Confirm(ConfirmAction::ToggleVpn {
+                disconnect: false,
+                gateway: gw,
+            });
+        }
+    }
+
+    pub fn request_toggle_favorite(&mut self, proj: &ProjectInfo) {
+        let next = !proj.config.favorite.unwrap_or(false);
+        self.overlay = Overlay::Confirm(ConfirmAction::ToggleFavorite {
+            project: proj.name.clone(),
+            next,
         });
     }
 
@@ -851,7 +901,7 @@ impl App {
         match self.overlay.clone() {
             Overlay::None => {}
             Overlay::Help { scroll } => return self.handle_help_key(key, scroll),
-            Overlay::ConfirmStop { target } => return self.handle_confirm_stop_key(key, target),
+            Overlay::Confirm(action) => return self.handle_confirm_key(key, action),
             Overlay::TextInput(modal) => return self.handle_text_input_key(key, modal),
             Overlay::Picker(modal) => return self.handle_picker_key(key, modal),
             Overlay::AddSsh(modal) => return self.handle_add_ssh_key(key, modal),
@@ -877,7 +927,7 @@ impl App {
                 && mouse.row >= r.y
                 && mouse.row < r.y + r.height
             {
-                self.toggle_vpn();
+                self.request_toggle_vpn();
                 return;
             }
         }
@@ -1000,7 +1050,9 @@ impl App {
         }
 
         match key.code {
-            KeyCode::Char('q') => return LoopAction::Quit,
+            KeyCode::Char('q') => {
+                self.overlay = Overlay::Confirm(ConfirmAction::Quit);
+            }
             KeyCode::Char('h') | KeyCode::Char('?') => {
                 self.overlay = Overlay::Help { scroll: 0 };
             }
@@ -1081,9 +1133,7 @@ impl App {
             KeyCode::Char('a') => {
                 if let Some(proj) = self.selected_list_project() {
                     if proj.is_running {
-                        self.overlay = Overlay::ConfirmStop {
-                            target: Some(proj.name),
-                        };
+                        self.overlay = Overlay::Confirm(ConfirmAction::StopProject(Some(proj.name)));
                     } else if project_can_activate(&proj) {
                         self.activate_project(&proj.name);
                     } else {
@@ -1092,22 +1142,11 @@ impl App {
                 }
             }
             KeyCode::Char('X') => {
-                self.overlay = Overlay::ConfirmStop { target: None };
+                self.overlay = Overlay::Confirm(ConfirmAction::StopProject(None));
             }
             KeyCode::Char('f') => {
                 if let Some(proj) = self.selected_list_project() {
-                    let next = !proj.config.favorite.unwrap_or(false);
-                    let msg = if next {
-                        format!("Added {} to Favorites", proj.name)
-                    } else {
-                        format!("Removed {} from Favorites", proj.name)
-                    };
-                    self.update_project_config(
-                        &proj.name,
-                        |cfg| cfg.favorite = Some(next),
-                        Some(&msg),
-                    );
-                    self.clamp_list_selection();
+                    self.request_toggle_favorite(&proj);
                 }
             }
             KeyCode::Char('i') => {
@@ -1141,7 +1180,7 @@ impl App {
                 });
             }
             KeyCode::Char('v') => {
-                self.toggle_vpn();
+                self.request_toggle_vpn();
             }
             KeyCode::Char('l') => {
                 self.show_logs = !self.show_logs;
@@ -1184,7 +1223,7 @@ impl App {
                 return LoopAction::None;
             }
             KeyCode::Char('v') => {
-                self.toggle_vpn();
+                self.request_toggle_vpn();
                 return LoopAction::None;
             }
             KeyCode::Char('l') => {
@@ -1209,19 +1248,12 @@ impl App {
                 return LoopAction::None;
             }
             KeyCode::Char('f') => {
-                let next = !proj.config.favorite.unwrap_or(false);
-                self.update_project_config(
-                    &proj.name,
-                    |cfg| cfg.favorite = Some(next),
-                    Some(if next { "Favorited" } else { "Unfavorited" }),
-                );
+                self.request_toggle_favorite(&proj);
                 return LoopAction::None;
             }
             KeyCode::Char('a') => {
                 if proj.is_running {
-                    self.overlay = Overlay::ConfirmStop {
-                        target: Some(proj.name),
-                    };
+                    self.overlay = Overlay::Confirm(ConfirmAction::StopProject(Some(proj.name)));
                 } else if project_can_activate(&proj) {
                     self.activate_project(&proj.name);
                 } else {
@@ -1748,13 +1780,28 @@ impl App {
         LoopAction::None
     }
 
-    fn handle_confirm_stop_key(&mut self, key: KeyEvent, target: Option<String>) -> LoopAction {
+    fn handle_confirm_key(&mut self, key: KeyEvent, action: ConfirmAction) -> LoopAction {
         match key.code {
             KeyCode::Char('y') | KeyCode::Char('Y') | KeyCode::Enter => {
                 self.overlay = Overlay::None;
-                match target {
-                    Some(pname) => self.confirm_stop_project(pname),
-                    None => self.confirm_stop_all(),
+                match action {
+                    ConfirmAction::StopProject(Some(pname)) => self.confirm_stop_project(pname),
+                    ConfirmAction::StopProject(None) => self.confirm_stop_all(),
+                    ConfirmAction::ToggleVpn { .. } => self.toggle_vpn(),
+                    ConfirmAction::ToggleFavorite { project, next } => {
+                        let msg = if next {
+                            format!("Added {project} to Favorites")
+                        } else {
+                            format!("Removed {project} from Favorites")
+                        };
+                        self.update_project_config(
+                            &project,
+                            |cfg| cfg.favorite = Some(next),
+                            Some(&msg),
+                        );
+                        self.clamp_list_selection();
+                    }
+                    ConfirmAction::Quit => return LoopAction::Quit,
                 }
             }
             KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => {

@@ -3,13 +3,13 @@ use crate::models::{
     find_browser_option, find_ide_option, FilterMode, LogStream, ProjectInfo, TERMINAL_OPTIONS,
 };
 use crate::tui::app::{
-    AddSshModal, App, ManageTab, NotesModal, Overlay, PickerModal, Screen, SettingsModalState,
-    SettingsTab, TextInputModal,
+    AddSshModal, App, ConfirmAction, ManageTab, NotesModal, Overlay, PickerModal, Screen,
+    SettingsModalState, SettingsTab, TextInputModal,
 };
 use crate::tui::theme;
 use crate::vpn::VpnState;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{
     BorderType, Borders, Cell, Clear, List, ListItem, ListState, Paragraph, Row, Table, TableState,
@@ -68,7 +68,7 @@ pub fn render(f: &mut Frame, app: &mut App) {
         Overlay::Picker(modal) => render_picker_modal(f, &modal, area),
         Overlay::AddSsh(modal) => render_add_ssh_modal(f, &modal, area),
         Overlay::Notes(modal) => render_notes_modal(f, &modal, area),
-        Overlay::ConfirmStop { target } => render_confirm_stop_modal(f, target.as_deref(), area),
+        Overlay::Confirm(action) => render_confirm_modal(f, &action, area),
         Overlay::Help { scroll } => render_help_modal(f, scroll, area),
     }
 }
@@ -1486,20 +1486,75 @@ fn render_notes_modal(f: &mut Frame, modal: &NotesModal, area: Rect) {
     f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
 }
 
-fn render_confirm_stop_modal(f: &mut Frame, target: Option<&str>, area: Rect) {
+fn render_confirm_modal(f: &mut Frame, action: &ConfirmAction, area: Rect) {
     let popup = centered_rect(58, 7, area);
     f.render_widget(Clear, popup);
 
-    let msg = match target {
-        Some(name) => format!("Stop Docker containers and local servers for '{name}'?"),
-        None => "Stop ALL running Docker Compose projects and local servers?".to_string(),
+    let (title, msg, confirm_label, border_color, confirm_style) = match action {
+        ConfirmAction::StopProject(Some(name)) => (
+            " Confirm Stop ",
+            format!("Stop Docker containers and local servers for '{name}'?"),
+            "Stop",
+            theme::DANGER,
+            theme::danger(),
+        ),
+        ConfirmAction::StopProject(None) => (
+            " Confirm Stop ",
+            "Stop ALL running Docker Compose projects and local servers?".to_string(),
+            "Stop All",
+            theme::DANGER,
+            theme::danger(),
+        ),
+        ConfirmAction::ToggleVpn {
+            disconnect: true, ..
+        } => (
+            " Confirm VPN Disconnect ",
+            "Disconnect NordLayer VPN?".to_string(),
+            "Disconnect",
+            theme::WARNING,
+            theme::warn(),
+        ),
+        ConfirmAction::ToggleVpn {
+            disconnect: false,
+            gateway,
+        } => (
+            " Confirm VPN Connect ",
+            format!("Connect NordLayer VPN ({gateway})?"),
+            "Connect",
+            theme::SUCCESS,
+            theme::running(),
+        ),
+        ConfirmAction::ToggleFavorite { project, next: true } => (
+            " Confirm Favorite ",
+            format!("Add '{project}' to Favorites?"),
+            "Add",
+            theme::WARNING,
+            theme::warn(),
+        ),
+        ConfirmAction::ToggleFavorite {
+            project,
+            next: false,
+        } => (
+            " Confirm Favorite ",
+            format!("Remove '{project}' from Favorites?"),
+            "Remove",
+            theme::WARNING,
+            theme::warn(),
+        ),
+        ConfirmAction::Quit => (
+            " Confirm Quit ",
+            "Quit Orchestrator?".to_string(),
+            "Quit",
+            theme::WARNING,
+            theme::warn(),
+        ),
     };
 
     let block = ratatui::widgets::Block::default()
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(Color::Red).add_modifier(Modifier::BOLD))
-        .title(" Confirm Stop ");
+        .border_style(Style::default().fg(border_color).add_modifier(Modifier::BOLD))
+        .title(title);
     let inner = block.inner(popup);
     f.render_widget(block, popup);
 
@@ -1508,8 +1563,8 @@ fn render_confirm_stop_modal(f: &mut Frame, target: Option<&str>, area: Rect) {
         Line::from(Span::raw(format!(" {msg}"))),
         Line::raw(""),
         Line::from(vec![
-            Span::styled(" [y / Enter]", theme::danger()),
-            Span::raw(" Stop    "),
+            Span::styled(" [y / Enter]", confirm_style),
+            Span::raw(format!(" {confirm_label}    ")),
             Span::styled("[n / Esc]", theme::muted()),
             Span::raw(" Cancel"),
         ]),
