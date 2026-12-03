@@ -380,6 +380,119 @@ pub fn open_in_terminal(state: &SharedState, project_name: &str, service: Option
     state.add_log(project_name, LogStream::System, &msg);
 }
 
+fn shell_single_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+fn insert_ssh_options(ssh_base: &str, opts: &str) -> String {
+    let trimmed = ssh_base.trim();
+    if let Some(rest) = trimmed
+        .strip_prefix("ssh ")
+        .or_else(|| trimmed.strip_prefix("SSH "))
+    {
+        format!("ssh {opts} {rest}")
+    } else if trimmed.eq_ignore_ascii_case("ssh") {
+        format!("ssh {opts}")
+    } else {
+        format!("{trimmed} {opts}")
+    }
+}
+
+fn build_password_ssh_script(ssh_cmd: &str, password: &str, interactive: bool) -> String {
+    let pass_sq = shell_single_quote(password);
+    let ssh_single = ssh_cmd.replace('\'', "'\\''");
+    let expect_body = if interactive {
+        format!(
+            r#"  expect -c '
+    set timeout -1
+    spawn {ssh_single}
+    expect {{
+      "Are you sure you want to continue connecting" {{
+        send "yes\r"
+        exp_continue
+      }}
+      -nocase "*password:*" {{
+        send "$env(ORCH_SSH_PASS)\r"
+        interact
+      }}
+      eof
+    }}
+  '"#
+        )
+    } else {
+        format!(
+            r#"  expect -c '
+    set timeout 10
+    spawn {ssh_single}
+    expect {{
+      "Are you sure you want to continue connecting" {{
+        send "yes\r"
+        exp_continue
+      }}
+      -nocase "*password:*" {{
+        send "$env(ORCH_SSH_PASS)\r"
+        exp_continue
+      }}
+      "ORCHESTRATOR_SSH_OK" {{ exit 0 }}
+      timeout {{ puts "Connection timed out"; exit 1 }}
+      eof {{ catch wait result; exit [lindex $result 3] }}
+    }}
+  '"#
+        )
+    };
+    let fallback = if interactive {
+        format!(
+            "  echo -e \"\\033[1;33mNote: OpenSSH 8.4+, sshpass, or expect is required for automatic password entry.\\033[0m\"\n  {ssh_cmd}"
+        )
+    } else {
+        format!("  {}", insert_ssh_options(ssh_cmd, "-o BatchMode=yes"))
+    };
+
+    format!(
+        r#"export ORCH_SSH_PASS={pass_sq}
+export SSHPASS="$ORCH_SSH_PASS"
+_ssh_ver="$(ssh -V 2>&1 | sed -n 's/.*OpenSSH_\([0-9]*\)\.\([0-9]*\).*/\1 \2/p')"
+_ssh_maj="${{_ssh_ver%% *}}"
+_ssh_min="${{_ssh_ver##* }}"
+if [ -n "$_ssh_maj" ] && {{ [ "$_ssh_maj" -gt 8 ] || {{ [ "$_ssh_maj" -eq 8 ] && [ "$_ssh_min" -ge 4 ]; }}; }}; then
+  ORCH_ASKPASS="$(mktemp /tmp/orchestrator-askpass-XXXXXX)"
+  chmod 700 "$ORCH_ASKPASS"
+  trap 'rm -f -- "$ORCH_ASKPASS"' EXIT INT TERM
+  cat <<'ORCH_ASKPASS_EOF' > "$ORCH_ASKPASS"
+#!/usr/bin/env bash
+case "${{1:-}}" in
+  *"continue connecting"*|*"yes/no"*)
+    printf '%s\n' "yes"
+    ;;
+  *"passphrase for key"*)
+    printf '\n'
+    ;;
+  *)
+    printf '%s\n' "$ORCH_SSH_PASS"
+    ;;
+esac
+ORCH_ASKPASS_EOF
+  export SSH_ASKPASS="$ORCH_ASKPASS"
+  export SSH_ASKPASS_REQUIRE=force
+  {ssh_cmd}
+  _orch_rc=$?
+  rm -f -- "$ORCH_ASKPASS"
+  trap - EXIT INT TERM
+elif command -v sshpass >/dev/null 2>&1; then
+  sshpass -e {ssh_cmd}
+  _orch_rc=$?
+elif command -v expect >/dev/null 2>&1; then
+{expect_body}
+  _orch_rc=$?
+else
+{fallback}
+  _orch_rc=$?
+fi
+unset ORCH_SSH_PASS SSHPASS SSH_ASKPASS SSH_ASKPASS_REQUIRE ORCH_ASKPASS
+"#
+    )
+}
+
 pub fn open_ssh_session(state: &SharedState, project_name: &str, ssh: &SshSessionConfig) {
     let project_path = Path::new(&get_projects_root()).join(project_name);
     let raw_cmd = ssh.command.trim();
@@ -410,35 +523,7 @@ pub fn open_ssh_session(state: &SharedState, project_name: &str, ssh: &SshSessio
     );
 
     if !password.is_empty() {
-        let pass_json = serde_json::to_string(password).unwrap_or_else(|_| "\"\"".into());
-        let ssh_single = ssh_cmd.replace('\'', "'\\''");
-        body.push_str(&format!(
-            r#"export ORCH_SSH_PASS={pass_json}
-if command -v sshpass >/dev/null 2>&1; then
-  sshpass -e {ssh_cmd}
-elif command -v expect >/dev/null 2>&1; then
-  expect -c '
-    set timeout -1
-    spawn {ssh_single}
-    expect {{
-      "Are you sure you want to continue connecting" {{
-        send "yes\r"
-        exp_continue
-      }}
-      -nocase "*password:*" {{
-        send "$env(ORCH_SSH_PASS)\r"
-        interact
-      }}
-      eof
-    }}
-  '
-else
-  echo -e "\033[1;33mNote: Install sshpass or expect for automatic password entry.\033[0m"
-  {ssh_cmd}
-fi
-unset ORCH_SSH_PASS
-"#
-        ));
+        body.push_str(&build_password_ssh_script(&ssh_cmd, password, true));
     } else {
         body.push_str(&format!("{ssh_cmd}\n"));
     }
@@ -494,39 +579,21 @@ pub fn test_ssh_connection(
 
     let mut body = String::from("#!/usr/bin/env bash\nrm -f -- \"$0\"\n");
     if !password.is_empty() {
-        let pass_json = serde_json::to_string(password).unwrap_or_else(|_| "\"\"".into());
-        let ssh_single = ssh_base.replace('\'', "'\\''");
-        body.push_str(&format!(
-            r#"export ORCH_SSH_PASS={pass_json}
-if command -v sshpass >/dev/null 2>&1; then
-  sshpass -e {ssh_base} -o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new "echo ORCHESTRATOR_SSH_OK"
-elif command -v expect >/dev/null 2>&1; then
-  expect -c '
-    set timeout 10
-    spawn {ssh_single} -o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new "echo ORCHESTRATOR_SSH_OK"
-    expect {{
-      "Are you sure you want to continue connecting" {{
-        send "yes\r"
-        exp_continue
-      }}
-      -nocase "*password:*" {{
-        send "$env(ORCH_SSH_PASS)\r"
-        exp_continue
-      }}
-      "ORCHESTRATOR_SSH_OK" {{ exit 0 }}
-      timeout {{ puts "Connection timed out"; exit 1 }}
-      eof {{ catch wait result; exit [lindex $result 3] }}
-    }}
-  '
-else
-  {ssh_base} -o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new "echo ORCHESTRATOR_SSH_OK"
-fi
-"#
-        ));
+        let test_cmd = format!(
+            "{} \"echo ORCHESTRATOR_SSH_OK\"",
+            insert_ssh_options(&ssh_base, "-o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new")
+        );
+        body.push_str(&build_password_ssh_script(&test_cmd, password, false));
+        body.push_str("exit $_orch_rc\n");
     } else {
-        body.push_str(&format!(
-            "{ssh_base} -o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new \"echo ORCHESTRATOR_SSH_OK\"\n"
-        ));
+        let test_cmd = format!(
+            "{} \"echo ORCHESTRATOR_SSH_OK\"",
+            insert_ssh_options(
+                &ssh_base,
+                "-o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new"
+            )
+        );
+        body.push_str(&format!("{test_cmd}\n"));
     }
 
     if let Err(e) = fs::write(&tmp_script, body) {
