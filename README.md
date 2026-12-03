@@ -4,7 +4,7 @@ A fast, lightweight **Terminal UI (TUI) + CLI** project switcher, Docker Compose
 
 - **~5–10 MB RAM** — no Electron, no WebKit, no GTK/Vulkan GPU overhead, no background daemon.
 - **~45 ms workspace scan** across dozens of projects, Docker stacks, Git remotes, and URLs.
-- **100% config-compatible with the desktop branches (`desktop`, `pure-rust`)** — reads and writes the exact same `~/.config/orchestrator/settings.json` and `~/.config/orchestrator/projects.json`, so you can switch between the TUI and desktop builds anytime without losing settings, favorites, notes, or SSH sessions.
+- **Simple JSON config** — reads and writes `~/.config/orchestrator/settings.json` and `~/.config/orchestrator/projects.json` for settings, favorites, notes, URLs, and SSH sessions.
 - **Full keyboard + mouse support** — navigate with arrows / Vim keys (`j`/`k`), click rows, or scroll with your mouse wheel.
 - **External terminals for SSH & Shells** — SSH sessions, Host Terminal, and Docker Container Shells open in a **new external terminal window** using your configured terminal emulator.
 
@@ -182,4 +182,4 @@ Orchestrator stores all configuration in `~/.config/orchestrator/`:
 - **`settings.json`** — global workspace root, default IDE, browser, terminal emulator, and default startup flags.
 - **`projects.json`** — per-project favorites, notes, URLs, overrides, and SSH sessions.
 
-Extra keys from the desktop app (such as custom UI themes on `desktop`) are preserved untouched whenever the TUI saves settings.
+Any extra keys already present in `settings.json` are preserved untouched whenever Orchestrator saves settings.

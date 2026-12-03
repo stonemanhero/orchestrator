@@ -1554,7 +1554,6 @@ fn render_help_modal(f: &mut Frame, scroll: u16, area: Rect) {
         Line::raw(""),
         Line::from(Span::styled("SETTINGS (s) & NOTES (n)", theme::accent())),
         Line::raw("  Settings auto-save to ~/.config/orchestrator/settings.json"),
-        Line::raw("  (100% shared with the desktop branches)"),
         Line::raw("  Notes: Ctrl+S saves inline, Ctrl+E opens in $EDITOR (vim/nano)"),
         Line::raw("  SSH Modal: Tab moves fields, Ctrl+U clears field, Ctrl+R toggles pwd"),
     ];
