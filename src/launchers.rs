@@ -411,7 +411,7 @@ fn build_password_ssh_script(ssh_cmd: &str, password: &str, interactive: bool) -
         send "yes\r"
         exp_continue
       }}
-      -nocase "*password:*" {{
+      -nocase -re "(password|passphrase).*:" {{
         send "$env(ORCH_SSH_PASS)\r"
         interact
       }}
@@ -429,7 +429,7 @@ fn build_password_ssh_script(ssh_cmd: &str, password: &str, interactive: bool) -
         send "yes\r"
         exp_continue
       }}
-      -nocase "*password:*" {{
+      -nocase -re "(password|passphrase).*:" {{
         send "$env(ORCH_SSH_PASS)\r"
         exp_continue
       }}
@@ -456,16 +456,24 @@ _ssh_maj="${{_ssh_ver%% *}}"
 _ssh_min="${{_ssh_ver##* }}"
 if [ -n "$_ssh_maj" ] && {{ [ "$_ssh_maj" -gt 8 ] || {{ [ "$_ssh_maj" -eq 8 ] && [ "$_ssh_min" -ge 4 ]; }}; }}; then
   ORCH_ASKPASS="$(mktemp /tmp/orchestrator-askpass-XXXXXX)"
+  ORCH_ASKPASS_SEEN="${{ORCH_ASKPASS}}.seen"
+  export ORCH_ASKPASS_SEEN
   chmod 700 "$ORCH_ASKPASS"
-  trap 'rm -f -- "$ORCH_ASKPASS"' EXIT INT TERM
+  trap 'rm -f -- "$ORCH_ASKPASS" "$ORCH_ASKPASS_SEEN"' EXIT INT TERM
   cat <<'ORCH_ASKPASS_EOF' > "$ORCH_ASKPASS"
 #!/usr/bin/env bash
-case "${{1:-}}" in
+prompt="${{1:-}}"
+case "$prompt" in
   *"continue connecting"*|*"yes/no"*)
     printf '%s\n' "yes"
     ;;
   *"passphrase for key"*)
-    printf '\n'
+    if [ -n "${{ORCH_ASKPASS_SEEN:-}}" ] && grep -Fxq -- "$prompt" "$ORCH_ASKPASS_SEEN" 2>/dev/null; then
+      printf '\n'
+    else
+      [ -n "${{ORCH_ASKPASS_SEEN:-}}" ] && printf '%s\n' "$prompt" >> "$ORCH_ASKPASS_SEEN"
+      printf '%s\n' "$ORCH_SSH_PASS"
+    fi
     ;;
   *)
     printf '%s\n' "$ORCH_SSH_PASS"
@@ -476,7 +484,7 @@ ORCH_ASKPASS_EOF
   export SSH_ASKPASS_REQUIRE=force
   {ssh_cmd}
   _orch_rc=$?
-  rm -f -- "$ORCH_ASKPASS"
+  rm -f -- "$ORCH_ASKPASS" "$ORCH_ASKPASS_SEEN"
   trap - EXIT INT TERM
 elif command -v sshpass >/dev/null 2>&1; then
   sshpass -e {ssh_cmd}
@@ -488,7 +496,7 @@ else
 {fallback}
   _orch_rc=$?
 fi
-unset ORCH_SSH_PASS SSHPASS SSH_ASKPASS SSH_ASKPASS_REQUIRE ORCH_ASKPASS
+unset ORCH_SSH_PASS SSHPASS SSH_ASKPASS SSH_ASKPASS_REQUIRE ORCH_ASKPASS ORCH_ASKPASS_SEEN
 "#
     )
 }
