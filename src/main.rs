@@ -8,6 +8,7 @@ mod scanner;
 mod servers;
 mod state;
 mod tui;
+mod vpn;
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();

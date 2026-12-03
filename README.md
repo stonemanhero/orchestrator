@@ -59,8 +59,9 @@ The main screen displays your workspace header, active running projects, search 
 | `t` | Open a **Host Terminal** in the project directory (new terminal window) |
 | `n` | Open **Project Notes** editor |
 | `l` | Toggle the **Live Log Drawer** (`c` clears logs while open) |
+| `v` | Toggle **NordLayer VPN** connect / disconnect (or click the VPN badge in the header) |
 | `s` | Open **Global Settings** |
-| `r` | Manually refresh project scan & running container/server status |
+| `r` | Manually refresh project scan, VPN, & running container/server status |
 | `h` / `?` | Open the built-in **Help & Keyboard Shortcuts** overlay |
 | `q` or `Ctrl+C` | Quit Orchestrator |
 
@@ -70,7 +71,7 @@ The main screen displays your workspace header, active running projects, search 
 Organized into three rounded boxes: **Details**, **SSH** (quick-connect buttons), and **Settings**.
 
 - Press `Esc`, `Backspace`, or `q` to return to the Project List.
-- Quick action keys (`a`, `i`, `b`, `t`, `n`, `f`, `l`, `s`, `r`, `h`/`?`) work directly from Manage view too.
+- Quick action keys (`a`, `i`, `b`, `t`, `n`, `f`, `v`, `l`, `s`, `r`, `h`/`?`) work directly from Manage view too.
 - Quick **SSH buttons**: press `6`–`9` / `0` (or click any SSH button) to launch that SSH session in a new terminal window, or press `S` (or click `[S] + Add`) to add a new SSH session.
 - Switch settings tabs with **`1`–`5`** or **`Tab` / `Shift+Tab`**. For Docker projects, **Docker** is the first tab (`1:Docker`) and opens by default.
 
@@ -118,7 +119,7 @@ All changes save immediately to `~/.config/orchestrator/settings.json`. Switch t
 
 | Tab | Options | Controls |
 |---|---|---|
-| `[1] Tools` | Default IDE, Custom IDE Command, Default Browser, Custom Browser Command, Terminal Emulator, Custom Terminal Command | `↑/↓` select, `←/→` cycle, `Enter` open picker or edit |
+| `[1] Tools` | Default IDE, Custom IDE Command, Default Browser, Custom Browser Command, Terminal Emulator, Custom Terminal Command, NordLayer Gateway | `↑/↓` select, `←/→` cycle, `Enter` open picker or edit |
 | `[2] Default Startup` | Default activation toggles for newly discovered projects | `↑/↓` select, `Space` / `Enter` toggle `[✓]` / `[ ]` |
 | `[3] Workspace` | Root Projects Directory | `Enter` edit path (automatically re-scans projects on save) |
 
@@ -150,17 +151,22 @@ orchestrator ls --running
 orchestrator ls --docker
 
 # Activate or stop projects (supports partial unique name matching)
-orchestrator up ast
-orchestrator stop ast
+orchestrator up my-app
+orchestrator stop my-app
 orchestrator stop --all
 
 # Quick launchers
-orchestrator ide ast
-orchestrator browser ast
-orchestrator term ast              # Host terminal in new window
-orchestrator term ast php          # Docker container shell in new window
-orchestrator ssh ast               # First saved SSH session in new window
-orchestrator ssh ast production    # Saved SSH session matching "production"
+orchestrator ide my-app
+orchestrator browser my-app
+orchestrator term my-app              # Host terminal in new window
+orchestrator term my-app php          # Docker container shell in new window
+orchestrator ssh my-app               # First saved SSH session in new window
+orchestrator ssh my-app production    # Saved SSH session matching "production"
+
+# NordLayer VPN
+orchestrator vpn status               # Show NordLayer status
+orchestrator vpn start [gateway]      # Connect using configured or provided gateway
+orchestrator vpn stop                 # Disconnect (nordlayer d)
 
 # Diagnostics & help
 orchestrator status

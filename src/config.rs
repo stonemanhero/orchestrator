@@ -79,6 +79,7 @@ pub fn load_settings() -> AppSettings {
         browser_custom_command: String::new(),
         terminal: "auto".to_string(),
         terminal_custom_command: String::new(),
+        nordlayer_gateway: String::new(),
         default_startup: DefaultStartupSettings::default(),
         extra: HashMap::new(),
     }

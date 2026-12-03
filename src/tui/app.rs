@@ -11,6 +11,9 @@ use crate::models::{
 };
 use crate::scanner::scan_projects;
 use crate::state::SharedState;
+use crate::vpn::{
+    connect_nordlayer, disconnect_nordlayer, get_nordlayer_status, VpnState, VpnStatus,
+};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
 use ratatui::layout::Rect;
 use std::collections::HashMap;
@@ -57,6 +60,7 @@ pub enum TextInputTarget {
     GlobalCustomIde,
     GlobalCustomBrowser,
     GlobalCustomTerminal,
+    GlobalNordLayerGateway,
     GlobalProjectsRoot,
 }
 
@@ -146,6 +150,11 @@ pub enum BgEvent {
         ok: bool,
         message: String,
     },
+    VpnStatusUpdated(VpnStatus),
+    VpnActionFinished {
+        connecting: bool,
+        result: Result<VpnStatus, String>,
+    },
 }
 
 /// Request returned from key/mouse handling when the TUI needs the outer terminal loop
@@ -183,6 +192,9 @@ pub struct App {
     pub stopping_all: bool,
     pub ssh_tests: HashMap<String, SshTestState>,
 
+    pub vpn: VpnStatus,
+    pub vpn_busy: Option<&'static str>,
+
     pub toast: Option<(String, Instant)>,
     pub tick: u64,
     pub last_scan: Instant,
@@ -191,6 +203,8 @@ pub struct App {
     pub list_table_area: Rect,
     /// Last rendered SSH button hit regions on Manage screen: (rect, Some(session_id) or None for +Add)
     pub manage_ssh_buttons: Vec<(Rect, Option<String>)>,
+    /// Last rendered NordLayer VPN badge area in the header (clickable to toggle)
+    pub header_vpn_area: Rect,
 
     tx: Sender<BgEvent>,
     rx: Receiver<BgEvent>,
@@ -221,15 +235,19 @@ impl App {
             busy_project: None,
             stopping_all: false,
             ssh_tests: HashMap::new(),
+            vpn: VpnStatus::default(),
+            vpn_busy: None,
             toast: None,
             tick: 0,
             last_scan: Instant::now(),
             list_table_area: Rect::default(),
             manage_ssh_buttons: Vec::new(),
+            header_vpn_area: Rect::default(),
             tx,
             rx,
         };
         app.trigger_scan();
+        app.trigger_vpn_status();
         app
     }
 
@@ -249,6 +267,61 @@ impl App {
         FRAMES[(self.tick as usize) % FRAMES.len()]
     }
 
+    pub fn trigger_vpn_status(&self) {
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let status = get_nordlayer_status();
+            let _ = tx.send(BgEvent::VpnStatusUpdated(status));
+        });
+    }
+
+    pub fn toggle_vpn(&mut self) {
+        if self.vpn_busy.is_some() {
+            self.set_toast("NordLayer action already in progress");
+            return;
+        }
+        if self.vpn.state == VpnState::Unavailable {
+            self.set_toast("nordlayer CLI not found in PATH");
+            return;
+        }
+
+        let disconnect = matches!(self.vpn.state, VpnState::Connected | VpnState::Connecting);
+        let shared = self.shared.clone();
+        let tx = self.tx.clone();
+
+        if disconnect {
+            self.vpn_busy = Some("Disconnecting");
+            self.set_toast("Disconnecting NordLayer (nordlayer d)...");
+            thread::spawn(move || {
+                let result = disconnect_nordlayer(&shared);
+                let _ = tx.send(BgEvent::VpnActionFinished {
+                    connecting: false,
+                    result,
+                });
+            });
+        } else {
+            let gw = self.settings.nordlayer_gateway.trim().to_string();
+            if gw.is_empty() {
+                self.open_text_input(
+                    "NordLayer Gateway",
+                    "NordLayer gateway",
+                    "",
+                    TextInputTarget::GlobalNordLayerGateway,
+                );
+                return;
+            }
+            self.vpn_busy = Some("Connecting");
+            self.set_toast(format!("Connecting NordLayer ({gw})..."));
+            thread::spawn(move || {
+                let result = connect_nordlayer(&shared, &gw);
+                let _ = tx.send(BgEvent::VpnActionFinished {
+                    connecting: true,
+                    result,
+                });
+            });
+        }
+    }
+
     pub fn trigger_scan(&mut self) {
         if self.scanning {
             return;
@@ -262,6 +335,9 @@ impl App {
             let profiles = get_chrome_profiles();
             let _ = tx.send(BgEvent::ScanComplete { projects, profiles });
         });
+        if self.vpn_busy.is_none() {
+            self.trigger_vpn_status();
+        }
     }
 
     pub fn on_tick(&mut self) {
@@ -329,6 +405,24 @@ impl App {
                             message: Some(message),
                         },
                     );
+                }
+                BgEvent::VpnStatusUpdated(status) => {
+                    self.vpn = status;
+                }
+                BgEvent::VpnActionFinished { connecting, result } => {
+                    self.vpn_busy = None;
+                    match result {
+                        Ok(status) => {
+                            let summary = status.short_summary();
+                            self.vpn = status;
+                            self.set_toast(format!("NordLayer: {summary}"));
+                        }
+                        Err(e) => {
+                            let verb = if connecting { "connect" } else { "disconnect" };
+                            self.set_toast(format!("NordLayer {verb} failed: {e}"));
+                            self.trigger_vpn_status();
+                        }
+                    }
                 }
             }
         }
@@ -774,6 +868,18 @@ impl App {
         if !matches!(self.overlay, Overlay::None) {
             return;
         }
+        if matches!(mouse.kind, MouseEventKind::Down(_)) {
+            let r = self.header_vpn_area;
+            if r.width > 0
+                && mouse.column >= r.x
+                && mouse.column < r.x + r.width
+                && mouse.row >= r.y
+                && mouse.row < r.y + r.height
+            {
+                self.toggle_vpn();
+                return;
+            }
+        }
         if let Screen::List = self.screen {
             match mouse.kind {
                 MouseEventKind::ScrollDown => {
@@ -1032,6 +1138,9 @@ impl App {
                     selected_row: 0,
                 });
             }
+            KeyCode::Char('v') => {
+                self.toggle_vpn();
+            }
             KeyCode::Char('l') => {
                 self.show_logs = !self.show_logs;
             }
@@ -1070,6 +1179,10 @@ impl App {
             }
             KeyCode::Char('h') | KeyCode::Char('?') => {
                 self.overlay = Overlay::Help { scroll: 0 };
+                return LoopAction::None;
+            }
+            KeyCode::Char('v') => {
+                self.toggle_vpn();
                 return LoopAction::None;
             }
             KeyCode::Char('l') => {
@@ -1699,6 +1812,13 @@ impl App {
                             false,
                         );
                     }
+                    TextInputTarget::GlobalNordLayerGateway => {
+                        self.save_global_settings(
+                            |s| s.nordlayer_gateway = val,
+                            Some("Saved NordLayer gateway"),
+                            false,
+                        );
+                    }
                     TextInputTarget::GlobalProjectsRoot => {
                         if !val.is_empty() {
                             self.save_global_settings(
@@ -2018,7 +2138,7 @@ impl App {
 
     fn handle_settings_key(&mut self, key: KeyEvent, mut st: SettingsModalState) -> LoopAction {
         let row_count = match st.tab {
-            SettingsTab::Tools => 6,
+            SettingsTab::Tools => 7,
             SettingsTab::Startup => 4,
             SettingsTab::Workspace => 1,
         };
@@ -2186,6 +2306,16 @@ impl App {
                         "Custom terminal command",
                         cur,
                         TextInputTarget::GlobalCustomTerminal,
+                    );
+                }
+                (6, KeyCode::Enter) => {
+                    self.return_to_settings = Some(st);
+                    let cur = self.settings.nordlayer_gateway.clone();
+                    self.open_text_input(
+                        "NordLayer Gateway",
+                        "NordLayer gateway",
+                        cur,
+                        TextInputTarget::GlobalNordLayerGateway,
                     );
                 }
                 _ => {

@@ -82,6 +82,10 @@ pub fn try_run_cli(args: &[String]) -> bool {
             run_ssh(name, args.get(3).map(String::as_str));
             true
         }
+        "vpn" | "nordlayer" => {
+            run_vpn(args.get(2).map(String::as_str), args.get(3).map(String::as_str));
+            true
+        }
         other => {
             eprintln!("Unknown command: '{other}'\n");
             print_help();
@@ -103,7 +107,8 @@ USAGE:
   orchestrator browser <project>         Open project URLs in its configured browser
   orchestrator term <project> [service]  Open host or Docker container terminal window
   orchestrator ssh <project> [label]     Open a saved SSH session in a new terminal window
-  orchestrator status                    Show workspace, config paths, and active projects
+  orchestrator vpn [status|start|stop]   Check, connect, or disconnect NordLayer VPN
+  orchestrator status                    Show workspace, config paths, VPN, and active projects
   orchestrator --scan-check              Run project scan benchmark
   orchestrator --help                    Show this help message
 
@@ -112,9 +117,9 @@ TUI QUICK KEYS:
   /             Search projects        1-4           Filter (Favorites/All/Running/Docker)
   a             Activate / Stop        f             Toggle favorite
   i / b / t     Open IDE / Browser / Terminal        n             Project Notes
-  s             Global Settings        l             Toggle Live Log Drawer
-  r             Refresh scan           h / ?         Full Help Overlay
-  q             Quit"#,
+  v             NordLayer VPN toggle   l             Toggle Live Log Drawer
+  s             Global Settings        r             Refresh scan
+  h / ?         Full Help Overlay      q             Quit"#,
         env!("CARGO_PKG_VERSION")
     );
 }
@@ -243,12 +248,22 @@ fn run_status() {
     let projects = scan_projects(&state);
     let active: Vec<&ProjectInfo> = projects.iter().filter(|p| p.is_running).collect();
 
+    let vpn = crate::vpn::get_nordlayer_status();
     println!("Orchestrator {} (TUI / CLI)", env!("CARGO_PKG_VERSION"));
     println!("Projects Root:  {}", settings.projects_root);
     println!("Config Dir:     {}", config_dir().display());
     println!("Default IDE:    {}", settings.ide);
     println!("Default Browser:{}", settings.browser);
     println!("Terminal:       {}", settings.terminal);
+    let gw_display = if settings.nordlayer_gateway.trim().is_empty() {
+        "(not set)"
+    } else {
+        settings.nordlayer_gateway.trim()
+    };
+    println!(
+        "NordLayer VPN:  {} (gateway: {gw_display})",
+        vpn.short_summary(),
+    );
     println!("Total Projects: {}", projects.len());
     if active.is_empty() {
         println!("Active:         (none)");
@@ -379,4 +394,52 @@ fn run_ssh(query: &str, label: Option<&str>) {
         "✓ Launched SSH session '{}' in new terminal",
         chosen.label.as_deref().unwrap_or(&chosen.command)
     );
+}
+
+fn run_vpn(action: Option<&str>, gateway_arg: Option<&str>) {
+    let state = SharedState::new();
+    let settings = load_settings();
+    match action.unwrap_or("status") {
+        "status" | "st" => {
+            let st = crate::vpn::get_nordlayer_status();
+            println!("NordLayer VPN: {}", st.short_summary());
+            if !st.raw.is_empty() {
+                println!("{}", st.raw);
+            }
+        }
+        "start" | "connect" | "up" | "c" => {
+            let gw = gateway_arg
+                .map(str::trim)
+                .filter(|g| !g.is_empty())
+                .unwrap_or_else(|| settings.nordlayer_gateway.trim());
+            if gw.is_empty() {
+                eprintln!("No NordLayer gateway configured.");
+                eprintln!("Run 'orchestrator vpn start <gateway>' or set it in Settings (s -> Tools).");
+                std::process::exit(1);
+            }
+            println!("Connecting NordLayer ({gw})...");
+            match crate::vpn::connect_nordlayer(&state, gw) {
+                Ok(st) => println!("✓ NordLayer: {}", st.short_summary()),
+                Err(e) => {
+                    eprintln!("✗ NordLayer connect failed: {e}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        "stop" | "disconnect" | "down" | "d" => {
+            println!("Disconnecting NordLayer...");
+            match crate::vpn::disconnect_nordlayer(&state) {
+                Ok(st) => println!("✓ NordLayer: {}", st.short_summary()),
+                Err(e) => {
+                    eprintln!("✗ NordLayer disconnect failed: {e}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        other => {
+            eprintln!("Unknown vpn action: '{other}'");
+            eprintln!("Usage: orchestrator vpn [status|start [gateway]|stop]");
+            std::process::exit(1);
+        }
+    }
 }

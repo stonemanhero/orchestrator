@@ -47,6 +47,8 @@ pub struct AppSettings {
     #[serde(default)]
     pub terminal_custom_command: String,
     #[serde(default)]
+    pub nordlayer_gateway: String,
+    #[serde(default)]
     pub default_startup: DefaultStartupSettings,
     /// Preserves extra keys (like legacy theme fields) so switching branches never loses config.
     #[serde(flatten)]

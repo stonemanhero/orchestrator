@@ -7,6 +7,7 @@ use crate::tui::app::{
     SettingsTab, TextInputModal,
 };
 use crate::tui::theme;
+use crate::vpn::VpnState;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -90,7 +91,9 @@ fn format_display_url(raw: &str) -> String {
     raw.to_string()
 }
 
-fn render_header(f: &mut Frame, app: &App, area: Rect) {
+fn render_header(f: &mut Frame, app: &mut App, area: Rect) {
+    app.header_vpn_area = Rect::default();
+
     let active_names: Vec<&str> = app
         .projects
         .iter()
@@ -98,21 +101,34 @@ fn render_header(f: &mut Frame, app: &App, area: Rect) {
         .map(|p| p.name.as_str())
         .collect();
 
+    let inner_w = area.width.saturating_sub(2) as usize;
     let short_root = shorten_home(&app.settings.projects_root);
-    let mut left_spans = vec![
-        Span::styled(" ◈ Orchestrator ", theme::title()),
-        Span::styled("│ ", theme::muted()),
-        Span::styled(short_root.clone(), theme::cyan()),
-        Span::styled(format!(" ({})", app.projects.len()), theme::muted()),
-    ];
-
-    let mut left_len =
-        " ◈ Orchestrator │ ".chars().count() + short_root.chars().count() + format!(" ({})", app.projects.len()).chars().count();
+    let mut left_spans = vec![Span::styled(" ◈ Orchestrator ", theme::title())];
+    let mut left_len = " ◈ Orchestrator ".chars().count();
 
     if let Screen::Manage(ref name) = app.screen {
-        left_spans.push(Span::styled(" › ", theme::muted()));
+        if area.width >= 96 {
+            let root_part = format!("│ {short_root} ({}) › ", app.projects.len());
+            left_spans.push(Span::styled("│ ", theme::muted()));
+            left_spans.push(Span::styled(short_root, theme::cyan()));
+            left_spans.push(Span::styled(
+                format!(" ({})", app.projects.len()),
+                theme::muted(),
+            ));
+            left_spans.push(Span::styled(" › ", theme::muted()));
+            left_len += root_part.chars().count();
+        } else {
+            left_spans.push(Span::styled("› ", theme::muted()));
+            left_len += 2;
+        }
         left_spans.push(Span::styled(name.clone(), theme::heading()));
-        left_len += 3 + name.chars().count();
+        left_len += name.chars().count();
+    } else {
+        let count_str = format!(" ({})", app.projects.len());
+        left_spans.push(Span::styled("│ ", theme::muted()));
+        left_spans.push(Span::styled(short_root.clone(), theme::cyan()));
+        left_spans.push(Span::styled(count_str.clone(), theme::muted()));
+        left_len += 2 + short_root.chars().count() + count_str.chars().count();
     }
 
     if app.scanning {
@@ -129,24 +145,62 @@ fn render_header(f: &mut Frame, app: &App, area: Rect) {
         left_spans.push(Span::styled(txt, theme::danger()));
     }
 
-    let (right_spans, right_len) = if !active_names.is_empty() {
+    // Right side: [VPN badge] │ [Active / Idle]
+    let mut right_spans: Vec<Span> = Vec::new();
+    let mut right_len: usize = 0;
+    let mut vpn_badge_len: usize = 0;
+
+    if app.vpn.state != VpnState::Unavailable {
+        let (vpn_txt, vpn_style) = if app.vpn_busy.is_some() {
+            (format!("{} VPN", app.spinner_char()), theme::warn())
+        } else {
+            match app.vpn.state {
+                VpnState::Connected => {
+                    if area.width >= 104 {
+                        if let Some(ref gw) = app.vpn.gateway {
+                            (format!("● VPN: {gw}"), theme::running())
+                        } else {
+                            ("● VPN".to_string(), theme::running())
+                        }
+                    } else {
+                        ("● VPN".to_string(), theme::running())
+                    }
+                }
+                VpnState::Connecting => (format!("{} VPN", app.spinner_char()), theme::warn()),
+                VpnState::Disconnected => ("○ VPN".to_string(), theme::muted()),
+                VpnState::Unavailable => unreachable!(),
+            }
+        };
+        vpn_badge_len = vpn_txt.chars().count();
+        right_spans.push(Span::styled(vpn_txt, vpn_style));
+        right_spans.push(Span::styled(" │ ", theme::muted()));
+        right_len += vpn_badge_len + 3;
+    }
+
+    if !active_names.is_empty() {
         let joined = active_names.join(", ");
         let txt = format!("● Active: {joined} ");
-        let len = txt.chars().count();
-        (vec![Span::styled(txt, theme::running())], len)
+        right_len += txt.chars().count();
+        right_spans.push(Span::styled(txt, theme::running()));
     } else {
         let txt = "○ Idle ".to_string();
-        let len = txt.chars().count();
-        (vec![Span::styled(txt, theme::muted())], len)
-    };
-
-    let inner_w = area.width.saturating_sub(2) as usize;
-    let gap = inner_w.saturating_sub(left_len + right_len);
-    if gap > 0 {
-        left_spans.push(Span::raw(" ".repeat(gap)));
-    } else {
-        left_spans.push(Span::raw("  "));
+        right_len += txt.chars().count();
+        right_spans.push(Span::styled(txt, theme::muted()));
     }
+
+    let gap = inner_w.saturating_sub(left_len + right_len);
+    let spacer = if gap > 0 { gap } else { 2 };
+    let vpn_start_col = left_len + spacer;
+    if vpn_badge_len > 0 && area.height >= 3 && vpn_start_col < inner_w {
+        app.header_vpn_area = Rect {
+            x: area.x + 1 + vpn_start_col as u16,
+            y: area.y + 1,
+            width: vpn_badge_len.min(inner_w - vpn_start_col) as u16,
+            height: 1,
+        };
+    }
+
+    left_spans.push(Span::raw(" ".repeat(spacer)));
     left_spans.extend(right_spans);
 
     let header = Paragraph::new(Line::from(left_spans)).block(theme::rounded_block());
@@ -1076,6 +1130,8 @@ fn render_footer(f: &mut Frame, app: &App, area: Rect) {
                         Span::raw(" search  "),
                         Span::styled("[1-4]", theme::key_badge()),
                         Span::raw(" filter  "),
+                        Span::styled("[v]", theme::key_badge()),
+                        Span::raw(" vpn  "),
                         Span::styled("[l]", theme::key_badge()),
                         Span::raw(" logs  "),
                         Span::styled("[s]", theme::key_badge()),
@@ -1108,6 +1164,8 @@ fn render_footer(f: &mut Frame, app: &App, area: Rect) {
                 Span::raw(" ide  "),
                 Span::styled("[b]", theme::key_badge()),
                 Span::raw(" browser  "),
+                Span::styled("[v]", theme::key_badge()),
+                Span::raw(" vpn  "),
                 Span::styled("[l]", theme::key_badge()),
                 Span::raw(" logs  "),
                 Span::styled("[s]", theme::key_badge()),
@@ -1152,7 +1210,7 @@ fn centered_rect(percent_x: u16, height: u16, area: Rect) -> Rect {
 }
 
 fn render_settings_modal(f: &mut Frame, app: &App, st: &SettingsModalState, area: Rect) {
-    let popup = centered_rect(76, 16, area);
+    let popup = centered_rect(76, 17, area);
     f.render_widget(Clear, popup);
 
     let outer = theme::rounded_block_active()
@@ -1164,7 +1222,7 @@ fn render_settings_modal(f: &mut Frame, app: &App, st: &SettingsModalState, area
         .direction(Direction::Vertical)
         .constraints([
             Constraint::Length(2),
-            Constraint::Min(6),
+            Constraint::Min(7),
             Constraint::Length(1),
         ])
         .split(inner);
@@ -1228,6 +1286,10 @@ fn render_settings_modal(f: &mut Frame, app: &App, st: &SettingsModalState, area
                 ListItem::new(Line::from(vec![
                     Span::styled("Custom Terminal Command: ", theme::muted()),
                     Span::raw(val_or(&app.settings.terminal_custom_command)),
+                ])),
+                ListItem::new(Line::from(vec![
+                    Span::styled("NordLayer Gateway:       ", theme::heading()),
+                    Span::styled(val_or(&app.settings.nordlayer_gateway), theme::cyan()),
                 ])),
             ]
         }
@@ -1465,8 +1527,9 @@ fn render_help_modal(f: &mut Frame, scroll: u16, area: Rect) {
         Line::raw("  f                Toggle Favorite star"),
         Line::raw("  i / b / t / n    Open IDE / Browser / Host Terminal / Project Notes"),
         Line::raw("  l                Toggle Live Log Drawer (c clears logs when open)"),
+        Line::raw("  v                Toggle NordLayer VPN connect / disconnect (or click header)"),
         Line::raw("  s                Open Global Settings"),
-        Line::raw("  r                Refresh projects and Docker/server status"),
+        Line::raw("  r                Refresh projects, VPN, and Docker/server status"),
         Line::raw("  h / ?            Open or close this Help overlay"),
         Line::raw("  q                Quit Orchestrator"),
         Line::raw(""),

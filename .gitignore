@@ -10,3 +10,7 @@ src-tauri/target/
 *.swp
 *~
 .DS_Store
+.env
+.env.*
+settings.json
+projects.json
