@@ -4,7 +4,7 @@ A fast, lightweight **Terminal UI (TUI) + CLI** project switcher, Docker Compose
 
 - **~5–10 MB RAM** — no Electron, no WebKit, no GTK/Vulkan GPU overhead, no background daemon.
 - **~45 ms workspace scan** across dozens of projects, Docker stacks, Git remotes, and URLs.
-- **100% config-compatible with the desktop app (`main` branch)** — reads and writes the exact same `~/.config/orchestrator/settings.json` and `~/.config/orchestrator/projects.json`, so you can switch between the TUI and desktop app anytime without losing settings, favorites, notes, or SSH sessions.
+- **100% config-compatible with the desktop branches (`desktop`, `pure-rust`)** — reads and writes the exact same `~/.config/orchestrator/settings.json` and `~/.config/orchestrator/projects.json`, so you can switch between the TUI and desktop builds anytime without losing settings, favorites, notes, or SSH sessions.
 - **Full keyboard + mouse support** — navigate with arrows / Vim keys (`j`/`k`), click rows, or scroll with your mouse wheel.
 - **External terminals for SSH & Shells** — SSH sessions, Host Terminal, and Docker Container Shells open in a **new external terminal window** using your configured terminal emulator.
 
@@ -14,7 +14,7 @@ A fast, lightweight **Terminal UI (TUI) + CLI** project switcher, Docker Compose
 
 ### Requirements
 - **Rust / Cargo** (stable toolchain)
-- Optional tools used on demand: `docker` (with Compose plugin), `sshpass` or `expect` (only if you store SSH passwords), and your preferred IDE / browser / terminal emulator.
+- Optional tools used on demand: `docker` (with Compose plugin), OpenSSH 8.4+ (or `sshpass`/`expect` for automatic SSH password entry), `nordlayer` CLI (for VPN toggle/status), and your preferred IDE / browser / terminal emulator.
 
 ### Build & Run
 ```bash
@@ -182,4 +182,4 @@ Orchestrator stores all configuration in `~/.config/orchestrator/`:
 - **`settings.json`** — global workspace root, default IDE, browser, terminal emulator, and default startup flags.
 - **`projects.json`** — per-project favorites, notes, URLs, overrides, and SSH sessions.
 
-Extra keys from the desktop app (such as custom UI themes on `main`) are preserved untouched whenever the TUI saves settings.
+Extra keys from the desktop app (such as custom UI themes on `desktop`) are preserved untouched whenever the TUI saves settings.
